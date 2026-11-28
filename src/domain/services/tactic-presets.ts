@@ -5,7 +5,66 @@ import {
   TacticToken,
 } from "../schemas/tactic";
 
-export type HandballPresetType = "6_0" | "5_1" | "3_2_1" | "7_6" | "FAST_BREAK";
+export type HandballPresetType =
+  | "6_0"
+  | "5_1"
+  | "3_2_1"
+  | "7_6"
+  | "FAST_BREAK"
+  | "EMPTY_HALF"
+  | "EMPTY_FULL";
+
+export interface HandballPresetOption {
+  id: HandballPresetType;
+  label: string;
+  description: string;
+  courtMode: CourtMode;
+}
+
+export const HANDBALL_PRESET_OPTIONS: HandballPresetOption[] = [
+  {
+    id: "6_0",
+    label: "6:0-Abwehr",
+    description: "Halbfeld · klassische Grundaufstellung",
+    courtMode: "HALF_COURT",
+  },
+  {
+    id: "5_1",
+    label: "5:1-Abwehr",
+    description: "Halbfeld · mit vorgezogenem Spitze-Spieler",
+    courtMode: "HALF_COURT",
+  },
+  {
+    id: "3_2_1",
+    label: "3:2:1-Abwehr",
+    description: "Halbfeld · offensive Raumdeckung",
+    courtMode: "HALF_COURT",
+  },
+  {
+    id: "7_6",
+    label: "7-gegen-6 (Überzahl)",
+    description: "Halbfeld · zweiter Kreisläufer im Angriff",
+    courtMode: "HALF_COURT",
+  },
+  {
+    id: "FAST_BREAK",
+    label: "Gegenstoß (1. Welle)",
+    description: "Ganzfeld · Ballgewinn & schneller Abschluss",
+    courtMode: "FULL_COURT",
+  },
+  {
+    id: "EMPTY_HALF",
+    label: "Leeres Halbfeld",
+    description: "Freie Skizze · nur Spielfeld & Ball",
+    courtMode: "HALF_COURT",
+  },
+  {
+    id: "EMPTY_FULL",
+    label: "Leeres Ganzfeld",
+    description: "Freie Skizze · komplettes Spielfeld & Ball",
+    courtMode: "FULL_COURT",
+  },
+];
 
 /**
  * Koordinatensystem: 0..1000 x 0..1000 (SVG-unabhängig, JSON-serialisierbar).
@@ -16,6 +75,44 @@ export function createFormationPreset(preset: HandballPresetType): {
   courtMode: CourtMode;
   boardData: TacticBoardData;
 } {
+  if (preset === "EMPTY_HALF") {
+    return {
+      courtMode: "HALF_COURT",
+      boardData: {
+        version: 1,
+        keyframes: [
+          {
+            id: "kf-1",
+            label: "Ausgangsstellung",
+            notes: "Füge über „+ Figur“ Spieler hinzu oder zeichne direkt auf das Feld.",
+            durationMs: 1400,
+            tokens: [{ id: "ball", kind: "BALL", label: "", x: 500, y: 580 }],
+            drawings: [],
+          },
+        ],
+      },
+    };
+  }
+
+  if (preset === "EMPTY_FULL") {
+    return {
+      courtMode: "FULL_COURT",
+      boardData: {
+        version: 1,
+        keyframes: [
+          {
+            id: "kf-1",
+            label: "Ausgangsstellung",
+            notes: "Füge über „+ Figur“ Spieler hinzu oder zeichne direkt auf das Feld.",
+            durationMs: 1400,
+            tokens: [{ id: "ball", kind: "BALL", label: "", x: 500, y: 500 }],
+            drawings: [],
+          },
+        ],
+      },
+    };
+  }
+
   if (preset === "FAST_BREAK") {
     const tokens: TacticToken[] = [
       { id: "tw", kind: "GOALKEEPER", label: "TW", x: 95, y: 500 },

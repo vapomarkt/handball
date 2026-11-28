@@ -2,12 +2,20 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  AlertCircle,
   BookOpen,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Copy,
   Dumbbell,
+  FileText,
+  List,
   Loader2,
   Lock,
+  MoreHorizontal,
   Plus,
+  RotateCcw,
   Save,
   Share2,
   Shield,
@@ -30,6 +38,13 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { CardListSkeleton, EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -49,11 +64,41 @@ import {
   type TacticCategory,
   type TacticPlayDTO,
 } from "@/domain/schemas/tactic";
+import {
+  cloneBoardData,
+  createPlayBaselineSignature,
+} from "@/domain/services/tactic-board-history";
 import { createFormationPreset } from "@/domain/services/tactic-presets";
 
 type ActiveTab = "playbook" | "scouting" | "plans" | "drills";
 
+type PendingNavigationAction =
+  | { type: "select-play"; play: TacticPlayDTO; switchToPlaybook?: boolean }
+  | { type: "new-play" }
+  | { type: "duplicate-play"; play: TacticPlayDTO };
+
+interface SavedDraftSnapshot {
+  title: string;
+  description: string;
+  category: TacticCategory;
+  isSharedWithTeam: boolean;
+  courtMode: CourtMode;
+  boardData: TacticBoardData;
+}
+
 const CATEGORIES = Object.keys(TACTIC_CATEGORY_LABELS) as TacticCategory[];
+
+function createDefaultNewDraft(): SavedDraftSnapshot {
+  const preset = createFormationPreset("6_0");
+  return {
+    title: "Neue Auslösehandlung",
+    description: "",
+    category: "TRIGGER_PLAY",
+    isSharedWithTeam: false,
+    courtMode: preset.courtMode,
+    boardData: preset.boardData,
+  };
+}
 
 export default function TaktikUndTrainingPage() {
   const { me, activeTeam } = useAppContext();
@@ -64,23 +109,39 @@ export default function TaktikUndTrainingPage() {
   const [categoryFilter, setCategoryFilter] = useState<"ALL" | TacticCategory>(
     "ALL"
   );
+  const [mobileListOpen, setMobileListOpen] = useState(false);
 
   // Aktiver Spielzug im Editor / Viewer
+  const initialNew = useMemo(() => createDefaultNewDraft(), []);
   const [selectedPlayId, setSelectedPlayId] = useState<string | null>(null);
-  const [draftTitle, setDraftTitle] = useState("Neuer Spielzug");
-  const [draftDesc, setDraftDesc] = useState("");
-  const [draftCategory, setDraftCategory] =
-    useState<TacticCategory>("TRIGGER_PLAY");
-  const [draftShared, setDraftShared] = useState(false);
-  const [draftCourtMode, setDraftCourtMode] = useState<CourtMode>("HALF_COURT");
-  const [draftBoard, setDraftBoard] = useState<TacticBoardData>(
-    () => createFormationPreset("6_0").boardData
+  const [draftTitle, setDraftTitle] = useState(initialNew.title);
+  const [draftDesc, setDraftDesc] = useState(initialNew.description);
+  const [draftCategory, setDraftCategory] = useState<TacticCategory>(
+    initialNew.category
   );
+  const [draftShared, setDraftShared] = useState(initialNew.isSharedWithTeam);
+  const [draftCourtMode, setDraftCourtMode] = useState<CourtMode>(
+    initialNew.courtMode
+  );
+  const [draftBoard, setDraftBoard] = useState<TacticBoardData>(
+    initialNew.boardData
+  );
+  const [baselineSnapshot, setBaselineSnapshot] =
+    useState<SavedDraftSnapshot>(initialNew);
+  const [baselineSignature, setBaselineSignature] = useState<string>(() =>
+    createPlayBaselineSignature(initialNew)
+  );
+  const [showDescField, setShowDescField] = useState(false);
+  const [editorResetNonce, setEditorResetNonce] = useState(0);
+
   const [isCreatingNew, setIsCreatingNew] = useState(false);
   const [saving, setSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [deletePlayTarget, setDeletePlayTarget] =
     useState<TacticPlayDTO | null>(null);
+  const [pendingNav, setPendingNav] =
+    useState<PendingNavigationAction | null>(null);
 
   const isCoachingStaff = isCoachingStaffMember(activeTeam);
   const isTeamStaff = isStaffMember(activeTeam);
@@ -88,17 +149,141 @@ export default function TaktikUndTrainingPage() {
   const effectiveTab: ActiveTab =
     !isTeamStaff && (tab === "plans" || tab === "drills") ? "playbook" : tab;
 
-  const selectPlayIntoEditor = useCallback((play: TacticPlayDTO) => {
-    setSelectedPlayId(play.id);
-    setIsCreatingNew(false);
-    setDraftTitle(play.title);
-    setDraftDesc(play.description ?? "");
-    setDraftCategory(play.category);
-    setDraftShared(play.isSharedWithTeam);
-    setDraftCourtMode(play.courtMode);
-    setDraftBoard(play.boardData);
-    setStatusMsg(null);
-  }, []);
+  const currentSignature = useMemo(
+    () =>
+      createPlayBaselineSignature({
+        title: draftTitle,
+        description: draftDesc,
+        category: draftCategory,
+        isSharedWithTeam: draftShared,
+        courtMode: draftCourtMode,
+        boardData: draftBoard,
+      }),
+    [
+      draftTitle,
+      draftDesc,
+      draftCategory,
+      draftShared,
+      draftCourtMode,
+      draftBoard,
+    ]
+  );
+
+  const hasUnsavedChanges =
+    isCoachingStaff && currentSignature !== baselineSignature;
+
+  // Browser-Warnung bei ungespeicherten Änderungen
+  useEffect(() => {
+    if (!hasUnsavedChanges) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [hasUnsavedChanges]);
+
+  const applyDraftSnapshot = useCallback(
+    (
+      snapshot: SavedDraftSnapshot,
+      options: {
+        playId: string | null;
+        creatingNew: boolean;
+        bumpNonce?: boolean;
+        markDirtyFromBaseline?: SavedDraftSnapshot;
+      }
+    ) => {
+      const clonedBoard = cloneBoardData(snapshot.boardData);
+      const nextSnap: SavedDraftSnapshot = {
+        ...snapshot,
+        boardData: clonedBoard,
+      };
+      setSelectedPlayId(options.playId);
+      setIsCreatingNew(options.creatingNew);
+      setDraftTitle(nextSnap.title);
+      setDraftDesc(nextSnap.description);
+      setDraftCategory(nextSnap.category);
+      setDraftShared(nextSnap.isSharedWithTeam);
+      setDraftCourtMode(nextSnap.courtMode);
+      setDraftBoard(nextSnap.boardData);
+      setShowDescField(nextSnap.description.trim().length > 0);
+      setStatusMsg(null);
+      setErrorMsg(null);
+
+      const base = options.markDirtyFromBaseline ?? nextSnap;
+      setBaselineSnapshot({
+        ...base,
+        boardData: cloneBoardData(base.boardData),
+      });
+      setBaselineSignature(createPlayBaselineSignature(base));
+
+      if (options.bumpNonce) {
+        setEditorResetNonce((n) => n + 1);
+      }
+    },
+    []
+  );
+
+  const selectPlayIntoEditor = useCallback(
+    (play: TacticPlayDTO, options?: { bumpNonce?: boolean }) => {
+      applyDraftSnapshot(
+        {
+          title: play.title,
+          description: play.description ?? "",
+          category: play.category,
+          isSharedWithTeam: play.isSharedWithTeam,
+          courtMode: play.courtMode,
+          boardData: play.boardData,
+        },
+        {
+          playId: play.id,
+          creatingNew: false,
+          bumpNonce: options?.bumpNonce ?? false,
+        }
+      );
+      setMobileListOpen(false);
+    },
+    [applyDraftSnapshot]
+  );
+
+  const startNewPlayImmediate = useCallback(() => {
+    const fresh = createDefaultNewDraft();
+    applyDraftSnapshot(fresh, {
+      playId: null,
+      creatingNew: true,
+      bumpNonce: true,
+    });
+    setMobileListOpen(false);
+  }, [applyDraftSnapshot]);
+
+  const duplicatePlayImmediate = useCallback(
+    (play: TacticPlayDTO) => {
+      const copyTitle = `${play.title} (Kopie)`.slice(0, 120);
+      const duplicated: SavedDraftSnapshot = {
+        title: copyTitle,
+        description: play.description ?? "",
+        category: play.category,
+        isSharedWithTeam: false,
+        courtMode: play.courtMode,
+        boardData: cloneBoardData(play.boardData),
+      };
+      // Baseline so setzen, dass „Speichern“ sofort als sinnvoll hervorgehoben wird
+      const emptyBaseline: SavedDraftSnapshot = {
+        ...duplicated,
+        title: "",
+      };
+      applyDraftSnapshot(duplicated, {
+        playId: null,
+        creatingNew: true,
+        bumpNonce: true,
+        markDirtyFromBaseline: emptyBaseline,
+      });
+      setStatusMsg(
+        "Kopie erstellt – passe sie beliebig an und klicke auf „Im Playbook speichern“."
+      );
+      setMobileListOpen(false);
+    },
+    [applyDraftSnapshot]
+  );
 
   const loadPlays = useCallback(async (): Promise<TacticPlayDTO[]> => {
     if (!activeTeam) return [];
@@ -129,7 +314,7 @@ export default function TaktikUndTrainingPage() {
         const list: TacticPlayDTO[] = (await res.json()).plays ?? [];
         setPlays(list);
         if (list.length > 0) {
-          selectPlayIntoEditor(list[0]);
+          selectPlayIntoEditor(list[0], { bumpNonce: true });
         }
       })
       .finally(() => {
@@ -145,47 +330,127 @@ export default function TaktikUndTrainingPage() {
     return plays.filter((p) => p.category === categoryFilter);
   }, [plays, categoryFilter]);
 
-  function startNewPlay() {
-    const preset = createFormationPreset("6_0");
-    setSelectedPlayId(null);
-    setIsCreatingNew(true);
-    setDraftTitle("Neue Auslösehandlung");
-    setDraftDesc("");
-    setDraftCategory("TRIGGER_PLAY");
-    setDraftShared(false);
-    setDraftCourtMode(preset.courtMode);
-    setDraftBoard(preset.boardData);
-    setStatusMsg(null);
+  const activePlayRecord = useMemo(
+    () =>
+      !isCreatingNew && selectedPlayId
+        ? plays.find((p) => p.id === selectedPlayId) ?? null
+        : null,
+    [isCreatingNew, selectedPlayId, plays]
+  );
+
+  const runOrConfirmNavigation = (action: PendingNavigationAction) => {
+    if (
+      action.type === "select-play" &&
+      !isCreatingNew &&
+      selectedPlayId === action.play.id
+    ) {
+      if (action.switchToPlaybook) setTab("playbook");
+      setMobileListOpen(false);
+      return;
+    }
+
+    if (hasUnsavedChanges) {
+      setPendingNav(action);
+      return;
+    }
+
+    if (action.type === "select-play") {
+      selectPlayIntoEditor(action.play);
+      if (action.switchToPlaybook) setTab("playbook");
+    } else if (action.type === "new-play") {
+      startNewPlayImmediate();
+    } else if (action.type === "duplicate-play") {
+      duplicatePlayImmediate(action.play);
+    }
+  };
+
+  const executePendingNavigation = () => {
+    if (!pendingNav) return;
+    const action = pendingNav;
+    setPendingNav(null);
+    if (action.type === "select-play") {
+      selectPlayIntoEditor(action.play, { bumpNonce: true });
+      if (action.switchToPlaybook) setTab("playbook");
+    } else if (action.type === "new-play") {
+      startNewPlayImmediate();
+    } else if (action.type === "duplicate-play") {
+      duplicatePlayImmediate(action.play);
+    }
+  };
+
+  function handleDiscardChanges() {
+    applyDraftSnapshot(baselineSnapshot, {
+      playId: selectedPlayId,
+      creatingNew: isCreatingNew,
+      bumpNonce: true,
+    });
+    setStatusMsg("Änderungen wurden zurückgesetzt.");
   }
 
   async function handleSavePlay() {
     if (!activeTeam) return;
+    const trimmedTitle = draftTitle.trim();
+    if (trimmedTitle.length < 2) {
+      setErrorMsg(
+        "Bitte gib dem Spielzug zuerst einen Namen (mindestens 2 Zeichen)."
+      );
+      setStatusMsg(null);
+      return;
+    }
+
     setSaving(true);
     setStatusMsg(null);
+    setErrorMsg(null);
     try {
-      const url =
-        isCreatingNew || !selectedPlayId
-          ? `/api/v1/teams/${encodeURIComponent(activeTeam.teamId)}/tactics`
-          : `/api/v1/teams/${encodeURIComponent(activeTeam.teamId)}/tactics/${encodeURIComponent(selectedPlayId)}`;
+      const creating = isCreatingNew || !selectedPlayId;
+      const url = creating
+        ? `/api/v1/teams/${encodeURIComponent(activeTeam.teamId)}/tactics`
+        : `/api/v1/teams/${encodeURIComponent(activeTeam.teamId)}/tactics/${encodeURIComponent(selectedPlayId)}`;
 
       const res = await fetch(url, {
-        method: isCreatingNew || !selectedPlayId ? "POST" : "PATCH",
+        method: creating ? "POST" : "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          title: draftTitle,
-          description: draftDesc || null,
+          title: trimmedTitle,
+          description: draftDesc.trim() || null,
           category: draftCategory,
           courtMode: draftCourtMode,
           boardData: draftBoard,
           isSharedWithTeam: draftShared,
         }),
       });
-      if (res.ok) {
-        const { play } = await res.json();
-        await loadPlays();
-        selectPlayIntoEditor(play);
-        setStatusMsg("Spielzug im Playbook gespeichert.");
+
+      if (!res.ok) {
+        let serverMessage =
+          "Speichern hat leider nicht geklappt. Bitte prüfe deine Angaben und versuche es erneut.";
+        try {
+          const errJson = (await res.json()) as {
+            error?: string;
+            message?: string;
+          };
+          if (typeof errJson.error === "string" && errJson.error.trim()) {
+            serverMessage = errJson.error;
+          } else if (
+            typeof errJson.message === "string" &&
+            errJson.message.trim()
+          ) {
+            serverMessage = errJson.message;
+          }
+        } catch {
+          // Fallback-Fehlermeldung behalten
+        }
+        setErrorMsg(serverMessage);
+        return;
       }
+
+      const { play } = (await res.json()) as { play: TacticPlayDTO };
+      await loadPlays();
+      selectPlayIntoEditor(play, { bumpNonce: false });
+      setStatusMsg("Spielzug im Playbook gespeichert.");
+    } catch {
+      setErrorMsg(
+        "Keine Verbindung zum Server. Bitte prüfe dein Internet und versuche es erneut."
+      );
     } finally {
       setSaving(false);
     }
@@ -199,20 +464,31 @@ export default function TaktikUndTrainingPage() {
     );
     if (res.ok) {
       const next = await loadPlays();
-      if (next.length > 0) selectPlayIntoEditor(next[0]);
-      else startNewPlay();
+      if (next.length > 0) {
+        selectPlayIntoEditor(next[0], { bumpNonce: true });
+      } else {
+        startNewPlayImmediate();
+      }
+      setStatusMsg(`Spielzug „${deletePlayTarget.title}“ gelöscht.`);
+    } else {
+      setErrorMsg("Spielzug konnte nicht gelöscht werden.");
     }
   }
 
   function handleJumpToPlay(playId: string) {
     const found = plays.find((p) => p.id === playId);
     if (found) {
-      selectPlayIntoEditor(found);
-      setTab("playbook");
+      runOrConfirmNavigation({
+        type: "select-play",
+        play: found,
+        switchToPlaybook: true,
+      });
     }
   }
 
   if (!activeTeam || !me) return null;
+
+  const saveIsPrimary = isCoachingStaff && (hasUnsavedChanges || isCreatingNew);
 
   return (
     <div className="space-y-5">
@@ -226,7 +502,10 @@ export default function TaktikUndTrainingPage() {
         }
         actions={
           isCoachingStaff && effectiveTab === "playbook" ? (
-            <Button onClick={startNewPlay}>
+            <Button
+              variant={saveIsPrimary ? "outline" : "default"}
+              onClick={() => runOrConfirmNavigation({ type: "new-play" })}
+            >
               <Plus className="h-4 w-4" />
               Neuer Spielzug
             </Button>
@@ -274,8 +553,41 @@ export default function TaktikUndTrainingPage() {
             />
           ) : (
             <div className="grid gap-5 lg:grid-cols-12">
-              {/* Playbook-Liste (links) */}
-              <div className="lg:col-span-4 min-w-0 space-y-3">
+              {/* Mobile-Switcher (< lg), damit das Spielfeld am Smartphone direkt oben sichtbar ist */}
+              {plays.length > 0 && (
+                <div className="lg:hidden">
+                  <button
+                    type="button"
+                    onClick={() => setMobileListOpen((open) => !open)}
+                    className="flex w-full min-h-11 items-center justify-between gap-2 rounded-xl border border-border bg-card px-3.5 py-2.5 text-left text-sm font-semibold shadow-xs cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2 min-w-0">
+                      <List className="h-4 w-4 shrink-0 text-primary" />
+                      <span className="truncate">
+                        {isCreatingNew
+                          ? `Entwurf: ${draftTitle}`
+                          : draftTitle}
+                      </span>
+                    </span>
+                    <span className="flex items-center gap-1 shrink-0 text-xs text-muted-foreground">
+                      Spielzüge ({plays.length})
+                      {mobileListOpen ? (
+                        <ChevronUp className="h-4 w-4" />
+                      ) : (
+                        <ChevronDown className="h-4 w-4" />
+                      )}
+                    </span>
+                  </button>
+                </div>
+              )}
+
+              {/* Playbook-Liste (links auf Desktop immer sichtbar, auf Mobile klappbar) */}
+              <div
+                className={cn(
+                  "lg:col-span-4 min-w-0 space-y-3",
+                  mobileListOpen ? "block" : "hidden lg:block"
+                )}
+              >
                 <SelectNative
                   aria-label="Kategorie filtern"
                   value={categoryFilter}
@@ -319,7 +631,12 @@ export default function TaktikUndTrainingPage() {
                               <button
                                 type="button"
                                 aria-pressed={active}
-                                onClick={() => selectPlayIntoEditor(play)}
+                                onClick={() =>
+                                  runOrConfirmNavigation({
+                                    type: "select-play",
+                                    play,
+                                  })
+                                }
                                 className={cn(
                                   CARD_OVERLAY_TRIGGER_CLASS,
                                   "transition-colors group-hover:text-primary"
@@ -329,17 +646,40 @@ export default function TaktikUndTrainingPage() {
                               </button>
                             </h2>
                             {isCoachingStaff && (
-                              <button
-                                type="button"
-                                onClick={() => setDeletePlayTarget(play)}
-                                aria-label={`Spielzug ${play.title} löschen`}
-                                className={cn(
-                                  CARD_ACTION_LAYER_CLASS,
-                                  "text-muted-foreground hover:text-destructive cursor-pointer p-1"
-                                )}
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
+                              <div className={CARD_ACTION_LAYER_CLASS}>
+                                <DropdownMenu>
+                                  <DropdownMenuTrigger asChild>
+                                    <button
+                                      type="button"
+                                      aria-label={`Aktionen für ${play.title}`}
+                                      className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
+                                    >
+                                      <MoreHorizontal className="h-4 w-4" />
+                                    </button>
+                                  </DropdownMenuTrigger>
+                                  <DropdownMenuContent align="end">
+                                    <DropdownMenuItem
+                                      onSelect={() =>
+                                        runOrConfirmNavigation({
+                                          type: "duplicate-play",
+                                          play,
+                                        })
+                                      }
+                                    >
+                                      <Copy className="h-4 w-4" />
+                                      Als Kopie duplizieren
+                                    </DropdownMenuItem>
+                                    <DropdownMenuSeparator />
+                                    <DropdownMenuItem
+                                      destructive
+                                      onSelect={() => setDeletePlayTarget(play)}
+                                    >
+                                      <Trash2 className="h-4 w-4" />
+                                      Spielzug löschen
+                                    </DropdownMenuItem>
+                                  </DropdownMenuContent>
+                                </DropdownMenu>
+                              </div>
                             )}
                           </div>
 
@@ -358,7 +698,10 @@ export default function TaktikUndTrainingPage() {
                               </Badge>
                             )}
                             <span className="text-[11px] text-muted-foreground">
-                              {play.boardData.keyframes.length} Schritte
+                              {play.boardData.keyframes.length}{" "}
+                              {play.boardData.keyframes.length === 1
+                                ? "Schritt"
+                                : "Schritte"}
                             </span>
                           </div>
                           {play.description && (
@@ -387,7 +730,11 @@ export default function TaktikUndTrainingPage() {
                             <Input
                               id="tp-play-title"
                               value={draftTitle}
-                              onChange={(e) => setDraftTitle(e.target.value)}
+                              onChange={(e) => {
+                                setDraftTitle(e.target.value);
+                                if (errorMsg) setErrorMsg(null);
+                              }}
+                              placeholder="z. B. Kreuzung Mitte-Links"
                               className="h-9 text-sm font-semibold"
                             />
                           </div>
@@ -414,39 +761,152 @@ export default function TaktikUndTrainingPage() {
                           </div>
                         </div>
 
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={draftShared}
-                              onChange={(e) => setDraftShared(e.target.checked)}
-                              className="h-4 w-4 accent-primary"
+                        {showDescField && (
+                          <div className="space-y-1">
+                            <Label htmlFor="tp-play-desc" className="text-xs">
+                              Kurzbeschreibung (optional)
+                            </Label>
+                            <Input
+                              id="tp-play-desc"
+                              value={draftDesc}
+                              onChange={(e) => setDraftDesc(e.target.value)}
+                              placeholder="Wann spielen wir das? Worauf muss die Mannschaft achten?"
+                              className="h-9 text-xs"
                             />
-                            <Share2 className="h-3.5 w-3.5 text-primary" />
-                            <span>Für die Mannschaft freigeben</span>
-                          </label>
+                          </div>
+                        )}
 
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            onClick={handleSavePlay}
-                            disabled={saving}
-                          >
-                            {saving ? (
-                              <Loader2 className="h-4 w-4 animate-spin" />
-                            ) : (
-                              <Save className="h-4 w-4 text-primary" />
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-3">
+                            <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={draftShared}
+                                onChange={(e) =>
+                                  setDraftShared(e.target.checked)
+                                }
+                                className="h-4 w-4 accent-primary"
+                              />
+                              <Share2 className="h-3.5 w-3.5 text-primary" />
+                              <span>Für die Mannschaft freigeben</span>
+                            </label>
+
+                            {hasUnsavedChanges && (
+                              <Badge
+                                variant="outline"
+                                className="border-amber-500/50 bg-amber-500/10 text-amber-700 dark:text-amber-300 text-[11px]"
+                              >
+                                Ungespeichert
+                              </Badge>
                             )}
-                            {isCreatingNew
-                              ? "Im Playbook speichern"
-                              : "Speichern"}
-                          </Button>
+                          </div>
+
+                          <div className="flex items-center gap-1.5">
+                            {hasUnsavedChanges && !isCreatingNew && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                onClick={handleDiscardChanges}
+                                disabled={saving}
+                              >
+                                <RotateCcw className="h-3.5 w-3.5" />
+                                Verwerfen
+                              </Button>
+                            )}
+
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant={saveIsPrimary ? "default" : "outline"}
+                              onClick={handleSavePlay}
+                              disabled={saving}
+                              data-testid="tactic-save-button"
+                            >
+                              {saving ? (
+                                <Loader2 className="h-4 w-4 animate-spin" />
+                              ) : (
+                                <Save className="h-4 w-4" />
+                              )}
+                              {isCreatingNew
+                                ? "Im Playbook speichern"
+                                : "Speichern"}
+                            </Button>
+
+                            <DropdownMenu>
+                              <DropdownMenuTrigger asChild>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="ghost"
+                                  className="px-2"
+                                  aria-label="Weitere Spielzug-Aktionen"
+                                >
+                                  <MoreHorizontal className="h-4 w-4" />
+                                </Button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end">
+                                <DropdownMenuItem
+                                  onSelect={() => setShowDescField((s) => !s)}
+                                >
+                                  <FileText className="h-4 w-4" />
+                                  {showDescField
+                                    ? "Beschreibung ausblenden"
+                                    : "Beschreibung bearbeiten"}
+                                </DropdownMenuItem>
+                                {activePlayRecord && (
+                                  <DropdownMenuItem
+                                    onSelect={() =>
+                                      runOrConfirmNavigation({
+                                        type: "duplicate-play",
+                                        play: activePlayRecord,
+                                      })
+                                    }
+                                  >
+                                    <Copy className="h-4 w-4" />
+                                    Spielzug duplizieren
+                                  </DropdownMenuItem>
+                                )}
+                                {hasUnsavedChanges && !isCreatingNew && (
+                                  <DropdownMenuItem
+                                    onSelect={handleDiscardChanges}
+                                  >
+                                    <RotateCcw className="h-4 w-4" />
+                                    Änderungen verwerfen
+                                  </DropdownMenuItem>
+                                )}
+                                {activePlayRecord && (
+                                  <>
+                                    <DropdownMenuSeparator />
+                                    <DropdownMenuItem
+                                      destructive
+                                      onSelect={() =>
+                                        setDeletePlayTarget(activePlayRecord)
+                                      }
+                                    >
+                                      <Trash2 className="h-4 w-4" />
+                                      Spielzug löschen
+                                    </DropdownMenuItem>
+                                  </>
+                                )}
+                              </DropdownMenuContent>
+                            </DropdownMenu>
+                          </div>
                         </div>
 
-                        {statusMsg && (
+                        {errorMsg && (
+                          <p
+                            role="alert"
+                            className="flex items-center gap-1.5 text-xs font-medium text-destructive"
+                          >
+                            <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                            {errorMsg}
+                          </p>
+                        )}
+
+                        {statusMsg && !errorMsg && (
                           <p className="flex items-center gap-1.5 text-xs text-emerald-600 dark:text-emerald-400">
-                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
                             {statusMsg}
                           </p>
                         )}
@@ -472,13 +932,14 @@ export default function TaktikUndTrainingPage() {
                   </CardHeader>
                   <CardContent>
                     <HandballCourtBoard
-                      key={selectedPlayId ?? "new-play"}
+                      key={`${selectedPlayId ?? "new-play"}-${editorResetNonce}`}
                       courtMode={draftCourtMode}
                       boardData={draftBoard}
                       editable={isCoachingStaff}
                       onChange={({ courtMode, boardData }) => {
                         setDraftCourtMode(courtMode);
                         setDraftBoard(boardData);
+                        if (statusMsg) setStatusMsg(null);
                       }}
                     />
                   </CardContent>
@@ -515,6 +976,7 @@ export default function TaktikUndTrainingPage() {
         />
       )}
 
+      {/* Bestätigung: Spielzug löschen */}
       <ConfirmDialog
         open={deletePlayTarget !== null}
         onOpenChange={(open) => {
@@ -528,6 +990,19 @@ export default function TaktikUndTrainingPage() {
         }
         confirmLabel="Spielzug löschen"
         onConfirm={confirmDeletePlay}
+      />
+
+      {/* Bestätigung: Ungespeicherte Änderungen verwerfen */}
+      <ConfirmDialog
+        open={pendingNav !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingNav(null);
+        }}
+        title="Ungespeicherte Änderungen?"
+        description={`Du hast Änderungen an „${draftTitle || "diesem Spielzug"}“ noch nicht gespeichert. Wenn du jetzt wechselst, gehen diese Änderungen verloren.`}
+        confirmLabel="Änderungen verwerfen"
+        cancelLabel="Weiter bearbeiten"
+        onConfirm={executePendingNavigation}
       />
     </div>
   );

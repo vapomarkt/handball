@@ -69,6 +69,10 @@ import {
 import type { JerseySetDTO } from "@/domain/schemas/jersey-set";
 import type { LeagueImportSourceDTO } from "@/domain/schemas/league";
 import type { TeamMemberResponseDTO } from "@/domain/schemas/member";
+import {
+  isSourceSyncable,
+  resolveLeagueSyncStatus,
+} from "@/domain/services/league-sync-status";
 
 type ActiveTab = "events" | "venues" | "stats" | "sync";
 
@@ -91,7 +95,7 @@ function formatTime(iso: string) {
 }
 
 function TerminePageContent() {
-  const { me, activeTeam } = useAppContext();
+  const { me, activeTeam, refreshMe } = useAppContext();
   const router = useRouter();
   const searchParams = useSearchParams();
   const eventIdFromUrl = searchParams.get("eventId");
@@ -106,6 +110,9 @@ function TerminePageContent() {
   const [jerseySets, setJerseySets] = useState<JerseySetDTO[]>([]);
   const [leagueSources, setLeagueSources] = useState<LeagueImportSourceDTO[]>(
     []
+  );
+  const [loadedSourcesTeamId, setLoadedSourcesTeamId] = useState<string | null>(
+    null
   );
   const [roster, setRoster] = useState<TeamMemberResponseDTO[]>([]);
   const [stats, setStats] = useState<MemberAttendanceStatDTO[]>([]);
@@ -135,20 +142,25 @@ function TerminePageContent() {
   const effectiveTab: ActiveTab =
     !isStaff && (tab === "stats" || tab === "sync") ? "events" : tab;
 
+  const sourcesReadyForActiveTeam = Boolean(
+    activeTeam && loadedSourcesTeamId === activeTeam.teamId
+  );
+
   const syncableSources = useMemo(
     () =>
-      leagueSources.filter(
-        (s) =>
-          (s.provider === "ICAL_URL" && Boolean(s.sourceUrl)) ||
-          ((s.provider === "HVNB_NULIGA" ||
-            s.provider === "NULIGA" ||
-            s.provider === "HANDBALL360" ||
-            s.provider === "HANDBALL4ALL") &&
-            (Boolean(s.sourceUrl) ||
-              Boolean(s.leagueGroupTeamId) ||
-              Boolean(s.providerConfig)))
-      ),
-    [leagueSources]
+      sourcesReadyForActiveTeam ? leagueSources.filter(isSourceSyncable) : [],
+    [leagueSources, sourcesReadyForActiveTeam]
+  );
+
+  const syncStatusOverview = useMemo(
+    () =>
+      resolveLeagueSyncStatus(sourcesReadyForActiveTeam ? leagueSources : [], {
+        clubName: activeTeam?.clubName,
+        teamName: activeTeam?.teamName,
+        leagueName: activeTeam?.leagueName,
+        hasLeagueLink: activeTeam?.hasLeagueLink,
+      }),
+    [leagueSources, sourcesReadyForActiveTeam, activeTeam]
   );
 
   const rsvpTargets = useMemo(() => {
@@ -207,7 +219,10 @@ function TerminePageContent() {
       if (rosRes.ok) setRoster((await rosRes.json()).members ?? []);
       if (statRes.ok) setStats((await statRes.json()).stats ?? []);
       if (jsRes.ok) setJerseySets((await jsRes.json()).jerseySets ?? []);
-      if (srcRes.ok) setLeagueSources((await srcRes.json()).sources ?? []);
+      if (srcRes.ok) {
+        setLeagueSources((await srcRes.json()).sources ?? []);
+        setLoadedSourcesTeamId(activeTeam.teamId);
+      }
       setError(null);
     } catch {
       setError("Termindaten konnten nicht geladen werden.");
@@ -216,29 +231,34 @@ function TerminePageContent() {
     }
   }, [activeTeam]);
 
+  const handleSyncStateChanged = useCallback(async () => {
+    await Promise.all([loadAll(), refreshMe()]);
+  }, [loadAll, refreshMe]);
+
   useEffect(() => {
     if (!activeTeam) return;
     let active = true;
+    const targetTeamId = activeTeam.teamId;
     Promise.all([
-      fetch(`/api/v1/teams/${encodeURIComponent(activeTeam.teamId)}/events`, {
+      fetch(`/api/v1/teams/${encodeURIComponent(targetTeamId)}/events`, {
         cache: "no-store",
       }),
       fetch(`/api/v1/clubs/${encodeURIComponent(activeTeam.clubId)}/venues`, {
         cache: "no-store",
       }),
-      fetch(`/api/v1/teams/${encodeURIComponent(activeTeam.teamId)}/members`, {
+      fetch(`/api/v1/teams/${encodeURIComponent(targetTeamId)}/members`, {
         cache: "no-store",
       }),
       fetch(
-        `/api/v1/teams/${encodeURIComponent(activeTeam.teamId)}/attendance-stats`,
+        `/api/v1/teams/${encodeURIComponent(targetTeamId)}/attendance-stats`,
         { cache: "no-store" }
       ),
       fetch(
-        `/api/v1/clubs/${encodeURIComponent(activeTeam.clubId)}/jersey-sets?teamId=${encodeURIComponent(activeTeam.teamId)}`,
+        `/api/v1/clubs/${encodeURIComponent(activeTeam.clubId)}/jersey-sets?teamId=${encodeURIComponent(targetTeamId)}`,
         { cache: "no-store" }
       ),
       fetch(
-        `/api/v1/teams/${encodeURIComponent(activeTeam.teamId)}/league-sources`,
+        `/api/v1/teams/${encodeURIComponent(targetTeamId)}/league-sources`,
         { cache: "no-store" }
       ),
     ])
@@ -249,7 +269,10 @@ function TerminePageContent() {
         if (rosRes.ok) setRoster((await rosRes.json()).members ?? []);
         if (statRes.ok) setStats((await statRes.json()).stats ?? []);
         if (jsRes.ok) setJerseySets((await jsRes.json()).jerseySets ?? []);
-        if (srcRes.ok) setLeagueSources((await srcRes.json()).sources ?? []);
+        if (srcRes.ok) {
+          setLeagueSources((await srcRes.json()).sources ?? []);
+          setLoadedSourcesTeamId(targetTeamId);
+        }
         setError(null);
       })
       .catch(() => {
@@ -365,13 +388,16 @@ function TerminePageContent() {
                   Halle anlegen
                 </Button>
               ) : (
-                <Button onClick={() => setEventFormOpen(true)}>
+                <Button
+                  variant={effectiveTab === "sync" ? "outline" : "default"}
+                  onClick={() => setEventFormOpen(true)}
+                >
                   <Plus className="h-4 w-4" />
                   Termin anlegen
                 </Button>
               )}
 
-              {syncableSources.length > 0 && (
+              {syncableSources.length > 0 && effectiveTab !== "sync" && (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button
@@ -433,6 +459,17 @@ function TerminePageContent() {
             <TabsTrigger value="sync">
               <RefreshCw className="h-4 w-4" />
               Liga-Import &amp; Sync
+              {syncStatusOverview.isConnected && (
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "h-2 w-2 rounded-full shrink-0",
+                    syncStatusOverview.health === "ERROR"
+                      ? "bg-amber-500"
+                      : "bg-emerald-500"
+                  )}
+                />
+              )}
             </TabsTrigger>
           )}
         </TabsList>
@@ -850,10 +887,16 @@ function TerminePageContent() {
       {/* TAB 4: LIGA-IMPORT & AUTO-SYNC (Staff) */}
       {effectiveTab === "sync" && isStaff && (
         <LeagueSyncPanel
+          key={activeTeam.teamId}
           teamId={activeTeam.teamId}
+          teamName={activeTeam.teamName}
           clubName={activeTeam.clubName}
+          leagueName={activeTeam.leagueName}
+          hasLeagueLink={activeTeam.hasLeagueLink}
+          initialSources={sourcesReadyForActiveTeam ? leagueSources : undefined}
+          initialSourcesReady={sourcesReadyForActiveTeam}
           isStaff={isStaff}
-          onImported={loadAll}
+          onImported={() => void handleSyncStateChanged()}
         />
       )}
 

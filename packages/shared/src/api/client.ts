@@ -13,15 +13,22 @@ import type {
 import type { CarpoolDTO } from "../../../../src/domain/schemas/carpool";
 import type {
   CashboxOverviewDTO,
+  CashEntryStatus,
   TeamAnnouncementDTO,
+  TeamCashEntryDTO,
   TeamPollDTO,
 } from "../../../../src/domain/schemas/community";
-import type { WorkDutyDTO } from "../../../../src/domain/schemas/duty";
+import type {
+  MatchdayDTO,
+  TeamWorkHoursSummaryDTO,
+  WorkDutyDTO,
+} from "../../../../src/domain/schemas/duty";
 import type {
   EventAttendanceResponseDTO,
   EventDTO,
   SubmitRsvpInput,
 } from "../../../../src/domain/schemas/event";
+import type { LeagueSyncChangeLogDTO } from "../../../../src/domain/schemas/league";
 import type {
   ClaimInviteInput,
   InvitePreviewDTO,
@@ -206,9 +213,45 @@ export class ThrowOffApiClient {
     );
   }
 
+  updateCashboxEntryStatus(
+    teamId: string,
+    entryId: string,
+    status: CashEntryStatus
+  ): Promise<{ entry: TeamCashEntryDTO }> {
+    return this.request<{ entry: TeamCashEntryDTO }>(
+      `/api/v1/teams/${encodeURIComponent(teamId)}/cashbox/entries/${encodeURIComponent(entryId)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ status }),
+      }
+    );
+  }
+
+  listLeagueChangeLogs(
+    teamId: string
+  ): Promise<{ logs: LeagueSyncChangeLogDTO[] }> {
+    return this.request<{ logs: LeagueSyncChangeLogDTO[] }>(
+      `/api/v1/teams/${encodeURIComponent(teamId)}/league-changelog`
+    );
+  }
+
+  getTeamWorkHours(
+    teamId: string
+  ): Promise<{ summary: TeamWorkHoursSummaryDTO }> {
+    return this.request<{ summary: TeamWorkHoursSummaryDTO }>(
+      `/api/v1/teams/${encodeURIComponent(teamId)}/work-hours`
+    );
+  }
+
   listTactics(teamId: string): Promise<{ plays: TacticPlayDTO[] }> {
     return this.request<{ plays: TacticPlayDTO[] }>(
       `/api/v1/teams/${encodeURIComponent(teamId)}/tactics`
+    );
+  }
+
+  listClubMatchdays(clubId: string): Promise<{ matchdays: MatchdayDTO[] }> {
+    return this.request<{ matchdays: MatchdayDTO[] }>(
+      `/api/v1/clubs/${encodeURIComponent(clubId)}/matchdays`
     );
   }
 

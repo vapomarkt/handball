@@ -1,24 +1,37 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
+  applyOptimisticCashEntryPaid,
   applyOptimisticRsvpToEvents,
   buildVenueMapsHref,
   DUTY_CATEGORY_LABELS,
   EVENT_TYPE_LABELS,
   formatCentsEur,
+  formatGermanDate,
   formatGermanTime,
   formatMemberRoles,
+  getChildrenMissingEmergencyContact,
+  getClubAdminSummary,
   getDashboardAnnouncements,
+  getManagerOrgAlerts,
   getMemberRsvpStatus,
+  getMyWorkHoursSummary,
+  getOpenClaimableDuties,
   getOpenUnvotedPolls,
   getPersonalUpcomingDuties,
+  getRecentLeagueChanges,
+  getStaffUpcomingReadiness,
+  getTreasurerOpenFines,
+  getUnavailableRosterPlayers,
   getUpcomingEvents,
   HANDBALL_POSITION_LABELS,
   hasMemberRole,
   isAnyMemberNominated,
   isEventRsvpLocked,
-  isStaffMember,
+  resolveDashboardRoleProfile,
   RSVP_STATUS_LABELS,
+  summarizeEventCarpools,
   type AvailabilityStatus,
+  type CashboxOverviewDTO,
   type EventDTO,
   type MePayloadDTO,
   type RsvpStatus,
@@ -82,13 +95,22 @@ export default function DashboardScreen() {
   } = useActiveTeam();
   const teamId = activeTeam?.teamId;
   const clubId = activeTeam?.clubId;
-  const isStaff = isStaffMember(activeTeam);
+
+  const hasGuardianLinksInTeam = useMemo(() => {
+    if (!me || !teamId) return false;
+    return me.guardianLinks.some((g) => g.teamId === teamId);
+  }, [me, teamId]);
+
+  const roleProfile = useMemo(
+    () => resolveDashboardRoleProfile(activeTeam, hasGuardianLinksInTeam),
+    [activeTeam, hasGuardianLinksInTeam]
+  );
 
   const [filter, setFilter] = useState<RsvpFilter>("ALL");
   const [selectedTargetId, setSelectedTargetId] = useState<string>("");
   const [declineTargetKey, setDeclineTargetKey] = useState<string | null>(null);
   const [declineNote, setDeclineNote] = useState("");
-  const [rsvpError, setRsvpError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [recentlyVotedPolls, setRecentlyVotedPolls] = useState<
     Record<string, TeamPollDTO>
   >({});
@@ -109,8 +131,13 @@ export default function DashboardScreen() {
     enabled: Boolean(teamId),
   });
   const dutiesQuery = useQuery({
-    queryKey: queryKeys.teamDuties(clubId ?? "-", teamId ?? "-"),
-    queryFn: () => api.listClubDuties(clubId!, { teamId: teamId! }),
+    queryKey: roleProfile.shouldLoadClubWideDuties
+      ? queryKeys.duties(clubId ?? "-")
+      : queryKeys.teamDuties(clubId ?? "-", teamId ?? "-"),
+    queryFn: () =>
+      roleProfile.shouldLoadClubWideDuties
+        ? api.listClubDuties(clubId!)
+        : api.listClubDuties(clubId!, { teamId: teamId! }),
     enabled: Boolean(clubId && teamId),
   });
   const cashboxQuery = useQuery({
@@ -118,6 +145,55 @@ export default function DashboardScreen() {
     queryFn: () => api.getCashboxOverview(teamId!),
     enabled: Boolean(teamId),
   });
+  const membersQuery = useQuery({
+    queryKey: queryKeys.members(teamId ?? "-"),
+    queryFn: () => api.listTeamMembers(teamId!),
+    enabled: Boolean(teamId && roleProfile.isStaff),
+  });
+  const changelogQuery = useQuery({
+    queryKey: queryKeys.leagueChangelog(teamId ?? "-"),
+    queryFn: () => api.listLeagueChangeLogs(teamId!),
+    enabled: Boolean(teamId && roleProfile.isStaff),
+  });
+  const matchdaysQuery = useQuery({
+    queryKey: queryKeys.matchdays(clubId ?? "-"),
+    queryFn: () => api.listClubMatchdays(clubId!),
+    enabled: Boolean(clubId && roleProfile.isClubAdmin),
+  });
+  const workHoursQuery = useQuery({
+    queryKey: queryKeys.workHours(teamId ?? "-"),
+    queryFn: () => api.getTeamWorkHours(teamId!),
+    enabled: Boolean(teamId && roleProfile.isHelper),
+  });
+
+  const [nowMs] = useState(() => Date.now());
+
+  const upcomingEvents = useMemo(
+    () => getUpcomingEvents(eventsQuery.data?.events ?? [], nowMs),
+    [eventsQuery.data?.events, nowMs]
+  );
+  const nextEvent = upcomingEvents[0] ?? null;
+  const followUpEvents = useMemo(
+    () => upcomingEvents.slice(1),
+    [upcomingEvents]
+  );
+
+  const carpoolsQuery = useQuery({
+    queryKey: queryKeys.carpools(teamId ?? "-", nextEvent?.id ?? "-"),
+    queryFn: () => api.listCarpools(teamId!, nextEvent!.id),
+    enabled: Boolean(
+      teamId && nextEvent?.id && roleProfile.shouldLoadCarpools
+    ),
+  });
+
+  const viewerMemberIds = useMemo(() => {
+    const ids = new Set<string>();
+    if (activeMembership) ids.add(activeMembership.memberId);
+    if (me) {
+      for (const g of me.guardianLinks) ids.add(g.childMemberId);
+    }
+    return ids;
+  }, [me, activeMembership]);
 
   const availabilityMutation = useMutation({
     mutationFn: (availabilityStatus: AvailabilityStatus) =>
@@ -162,7 +238,7 @@ export default function DashboardScreen() {
             : null,
       }),
     onMutate: async (vars) => {
-      setRsvpError(null);
+      setActionError(null);
       if (!teamId) return { previous: undefined };
       const key = queryKeys.events(teamId);
       await queryClient.cancelQueries({ queryKey: key });
@@ -202,10 +278,71 @@ export default function DashboardScreen() {
       if (teamId && ctx?.previous) {
         queryClient.setQueryData(queryKeys.events(teamId), ctx.previous);
       }
-      setRsvpError(
+      setActionError(
         err instanceof Error
           ? err.message
           : "Rückmeldung konnte nicht gespeichert werden."
+      );
+    },
+  });
+
+  const markPaidMutation = useMutation({
+    mutationFn: (entryId: string) =>
+      api.updateCashboxEntryStatus(teamId!, entryId, "PAID"),
+    onMutate: async (entryId) => {
+      setActionError(null);
+      if (!teamId) return { previous: undefined };
+      const key = queryKeys.cashbox(teamId);
+      await queryClient.cancelQueries({ queryKey: key });
+      const previous = queryClient.getQueryData<CashboxOverviewDTO>(key);
+      if (previous) {
+        queryClient.setQueryData<CashboxOverviewDTO>(
+          key,
+          applyOptimisticCashEntryPaid(previous, entryId, viewerMemberIds)
+        );
+      }
+      return { previous };
+    },
+    onError: (err, _vars, ctx) => {
+      if (teamId && ctx?.previous) {
+        queryClient.setQueryData(queryKeys.cashbox(teamId), ctx.previous);
+      }
+      setActionError(
+        err instanceof Error
+          ? err.message
+          : "Zahlungsstatus konnte nicht aktualisiert werden."
+      );
+    },
+    onSettled: () => {
+      if (teamId) {
+        void queryClient.invalidateQueries({
+          queryKey: queryKeys.cashbox(teamId),
+        });
+      }
+    },
+  });
+
+  const claimDutyMutation = useMutation({
+    mutationFn: (dutyId: string) =>
+      api.claimDuty(clubId!, dutyId, activeMembership!.memberId),
+    onSuccess: () => {
+      setActionError(null);
+      if (clubId) {
+        void queryClient.invalidateQueries({
+          queryKey: queryKeys.duties(clubId),
+        });
+      }
+      if (teamId) {
+        void queryClient.invalidateQueries({
+          queryKey: queryKeys.workHours(teamId),
+        });
+      }
+    },
+    onError: (err) => {
+      setActionError(
+        err instanceof Error
+          ? err.message
+          : "Dienst konnte nicht übernommen werden."
       );
     },
   });
@@ -228,8 +365,6 @@ export default function DashboardScreen() {
     },
   });
 
-  const [nowMs] = useState(() => Date.now());
-
   const activeTarget = useMemo(
     () =>
       rsvpTargets.find((t) => t.memberId === selectedTargetId) ??
@@ -238,16 +373,6 @@ export default function DashboardScreen() {
     [rsvpTargets, selectedTargetId]
   );
 
-  const upcomingEvents = useMemo(
-    () => getUpcomingEvents(eventsQuery.data?.events ?? [], nowMs),
-    [eventsQuery.data?.events, nowMs]
-  );
-
-  const nextEvent = upcomingEvents[0] ?? null;
-  const followUpEvents = useMemo(
-    () => upcomingEvents.slice(1),
-    [upcomingEvents]
-  );
   const openFollowUpEvents = useMemo(() => {
     if (!activeTarget) return [];
     return followUpEvents.filter(
@@ -255,18 +380,42 @@ export default function DashboardScreen() {
     );
   }, [followUpEvents, activeTarget]);
 
+  const allDuties = useMemo(
+    () => dutiesQuery.data?.duties ?? [],
+    [dutiesQuery.data?.duties]
+  );
+
   const personalDuties = useMemo(() => {
     if (!me) return [];
     const linkedChildIds = new Set(
       me.guardianLinks.map((g) => g.childMemberId)
     );
-    return getPersonalUpcomingDuties(dutiesQuery.data?.duties ?? [], {
+    return getPersonalUpcomingDuties(allDuties, {
       userId: me.user.id,
       memberId: activeMembership?.memberId,
       linkedChildIds,
       nowMs,
     });
-  }, [dutiesQuery.data?.duties, me, activeMembership, nowMs]);
+  }, [allDuties, me, activeMembership, nowMs]);
+
+  const openClaimableDuties = useMemo(() => {
+    if (!me || !roleProfile.isHelper) return [];
+    return getOpenClaimableDuties(allDuties, {
+      userId: me.user.id,
+      memberId: activeMembership?.memberId,
+      nowMs,
+      limit: 4,
+    });
+  }, [allDuties, me, activeMembership, roleProfile.isHelper, nowMs]);
+
+  const myWorkHours = useMemo(
+    () =>
+      getMyWorkHoursSummary(
+        workHoursQuery.data?.summary,
+        activeMembership?.memberId
+      ),
+    [workHoursQuery.data?.summary, activeMembership]
+  );
 
   const openPolls = useMemo(
     () => getOpenUnvotedPolls(pollsQuery.data?.polls ?? []),
@@ -304,20 +453,97 @@ export default function DashboardScreen() {
     );
   }
 
-  const myOpenFinesCents = cashboxQuery.data?.summary.myOpenFinesCents ?? 0;
-  const myOpenFinesCount = cashboxQuery.data?.summary.myOpenFinesCount ?? 0;
+  const members = membersQuery.data?.members ?? [];
+  const players = members.filter((m) => hasMemberRole(m, "PLAYER"));
+  const fitCount = players.filter((m) => m.availabilityStatus === "FIT").length;
+  const unclaimedCount = players.filter((m) => !m.isClaimed).length;
+
+  const staffReadiness = roleProfile.isStaff
+    ? getStaffUpcomingReadiness(followUpEvents, players.length, 4)
+    : [];
+  const unavailablePlayers = roleProfile.isStaff
+    ? getUnavailableRosterPlayers(members)
+    : [];
+  const recentLeagueChanges = roleProfile.isStaff
+    ? getRecentLeagueChanges(changelogQuery.data?.logs ?? [], nowMs, 7, 3)
+    : [];
+  const managerOrgAlerts = roleProfile.isStaff
+    ? getManagerOrgAlerts({
+        members,
+        duties: allDuties,
+        teamId: activeTeam.teamId,
+        nowMs,
+      })
+    : null;
+
+  const clubTeamsCount = teams.filter(
+    (t) => t.clubId === activeTeam.clubId
+  ).length;
+  const clubAdminSummary = roleProfile.isClubAdmin
+    ? getClubAdminSummary({
+        clubTeamsCount: Math.max(1, clubTeamsCount),
+        clubLogoUrl: activeTeam.clubLogoUrl,
+        matchdays: matchdaysQuery.data?.matchdays ?? [],
+        duties: allDuties,
+        nowMs,
+      })
+    : null;
+
+  const cashbox = cashboxQuery.data ?? null;
+  const treasurerOpenFines = cashbox
+    ? getTreasurerOpenFines(cashbox.entries, 4)
+    : [];
+  const myOpenFinesCents = cashbox?.summary.myOpenFinesCents ?? 0;
+  const myOpenFinesCount = cashbox?.summary.myOpenFinesCount ?? 0;
+
   const visibleFollowUpEvents = (
     filter === "OPEN" ? openFollowUpEvents : followUpEvents
   ).slice(0, 6);
   const nextEventMapsHref = nextEvent
     ? buildVenueMapsHref(nextEvent.venue)
     : null;
+  const rsvpTargetMemberIds = rsvpTargets.map((t) => t.memberId);
   const nextEventNominated = nextEvent
-    ? isAnyMemberNominated(
-        nextEvent,
-        rsvpTargets.map((t) => t.memberId)
-      )
+    ? isAnyMemberNominated(nextEvent, rsvpTargetMemberIds)
     : false;
+  const nextEventNominatedCount =
+    nextEvent?.matchDetails?.nominatedMemberIds.length ?? 0;
+  const nextEventResponded = nextEvent
+    ? nextEvent.summary.accepted +
+      nextEvent.summary.declined +
+      nextEvent.summary.maybe
+    : 0;
+  const nextEventResponseRate =
+    nextEvent && players.length > 0
+      ? Math.min(100, Math.round((nextEventResponded / players.length) * 100))
+      : 0;
+
+  const carpools = carpoolsQuery.data?.carpools ?? [];
+  const showCarpoolLine = Boolean(
+    roleProfile.shouldLoadCarpools &&
+      nextEvent &&
+      (nextEvent.type === "TOURNAMENT" ||
+        (nextEvent.type === "MATCH" && nextEvent.matchDetails?.isHome === false) ||
+        carpools.length > 0)
+  );
+  const carpoolSummary = showCarpoolLine
+    ? summarizeEventCarpools(carpools, rsvpTargetMemberIds, me?.user.id)
+    : null;
+
+  const childrenMissingEmergency =
+    roleProfile.isParent && me
+      ? getChildrenMissingEmergencyContact(me.guardianLinks, activeTeam.teamId)
+      : [];
+
+  const showTreasurerTop =
+    roleProfile.primaryFocus === "TREASURER" && Boolean(cashbox);
+  const showHelperTop = roleProfile.primaryFocus === "HELPER";
+  const showClubAdminTop =
+    roleProfile.primaryFocus === "CLUB_ADMIN" && Boolean(clubAdminSummary);
+  const showPlayerStatusTop =
+    Boolean(activeMembership) &&
+    roleProfile.isPlayer &&
+    roleProfile.primaryFocus === "PLAYER";
 
   async function logout() {
     await unregisterPushNotifications().catch(() => undefined);
@@ -349,7 +575,7 @@ export default function DashboardScreen() {
     memberLabel?: string
   ) {
     const currentStatus = getMemberRsvpStatus(event, memberId);
-    const locked = isEventRsvpLocked(event, isStaff, nowMs);
+    const locked = isEventRsvpLocked(event, roleProfile.isStaff, nowMs);
     const key = `${event.id}:${memberId}`;
     const showDeclineInput = declineTargetKey === key;
 
@@ -462,6 +688,302 @@ export default function DashboardScreen() {
     );
   }
 
+  function renderTreasurerCard() {
+    if (!cashbox) return null;
+    return (
+      <Card>
+        <Title>Mannschaftskasse</Title>
+        <View style={styles.kpiRow}>
+          <View style={styles.kpiBox}>
+            <Muted>Kassenstand</Muted>
+            <Text
+              style={[
+                styles.kpiValue,
+                {
+                  color:
+                    cashbox.summary.balanceCents >= 0
+                      ? colors.success
+                      : colors.danger,
+                },
+              ]}
+            >
+              {formatCentsEur(cashbox.summary.balanceCents)}
+            </Text>
+          </View>
+          <View style={styles.kpiBox}>
+            <Muted>Offen ({cashbox.summary.openFinesCount})</Muted>
+            <Text style={[styles.kpiValue, { color: colors.warning }]}>
+              {formatCentsEur(cashbox.summary.openFinesTotalCents)}
+            </Text>
+          </View>
+        </View>
+
+        {treasurerOpenFines.length === 0 ? (
+          <Muted>Alle Strafen sind bezahlt ✓</Muted>
+        ) : (
+          treasurerOpenFines.map((entry) => (
+            <View key={entry.id} style={styles.actionRow}>
+              <View style={styles.flex}>
+                <Text style={styles.newsTitle}>
+                  {entry.memberName ?? "Ohne Zuordnung"} ·{" "}
+                  {formatCentsEur(entry.amountCents)}
+                </Text>
+                <Muted>
+                  {entry.title} · {formatGermanDate(entry.createdAt)}
+                </Muted>
+              </View>
+              <Pressable
+                disabled={markPaidMutation.isPending}
+                onPress={() => markPaidMutation.mutate(entry.id)}
+                style={styles.inlineActionBtn}
+              >
+                <Text style={styles.inlineActionText}>✓ Bezahlt</Text>
+              </Pressable>
+            </View>
+          ))
+        )}
+      </Card>
+    );
+  }
+
+  function renderHelperHubCard() {
+    if (openClaimableDuties.length === 0 && !myWorkHours) return null;
+    return (
+      <Card>
+        <View style={styles.rowBetween}>
+          <Title>Offene Vereinsdienste</Title>
+          <Pressable onPress={() => router.push("/dienste")}>
+            <Text style={styles.linkText}>Alle ›</Text>
+          </Pressable>
+        </View>
+
+        {myWorkHours ? (
+          <View style={styles.hoursBox}>
+            <Text style={styles.newsTitle}>
+              Stundenkonto: {myWorkHours.completedHours} h /{" "}
+              {myWorkHours.targetHours} h
+            </Text>
+            <Muted>
+              {myWorkHours.plannedHours > 0
+                ? `+${myWorkHours.plannedHours} h geplant · `
+                : ""}
+              {myWorkHours.remainingHours > 0
+                ? `Noch ${myWorkHours.remainingHours} h offen`
+                : "Saisonziel erreicht 👍"}
+            </Muted>
+          </View>
+        ) : null}
+
+        {openClaimableDuties.length === 0 ? (
+          <Muted>Alle anstehenden Vereinsdienste sind besetzt.</Muted>
+        ) : (
+          openClaimableDuties.map((duty) => (
+            <View key={duty.id} style={styles.actionRow}>
+              <View style={styles.flex}>
+                <Text style={styles.newsTitle}>{duty.title}</Text>
+                <Muted>
+                  {duty.startAt ? `${formatDateTime(duty.startAt)} · ` : ""}
+                  {DUTY_CATEGORY_LABELS[duty.category]} · {duty.openSlots} frei
+                </Muted>
+              </View>
+              {activeMembership ? (
+                <Pressable
+                  disabled={claimDutyMutation.isPending}
+                  onPress={() => claimDutyMutation.mutate(duty.id)}
+                  style={styles.inlineActionBtn}
+                >
+                  <Text style={styles.inlineActionText}>+ Übernehmen</Text>
+                </Pressable>
+              ) : null}
+            </View>
+          ))
+        )}
+      </Card>
+    );
+  }
+
+  function renderClubAdminCard() {
+    if (!clubAdminSummary) return null;
+    return (
+      <Card>
+        <Title>Vereins-Überblick · {activeTeam?.clubName}</Title>
+        <View style={styles.kpiRow}>
+          <View style={styles.kpiBox}>
+            <Muted>Teams</Muted>
+            <Text style={styles.kpiValue}>
+              {clubAdminSummary.clubTeamsCount}
+            </Text>
+          </View>
+          <View style={styles.kpiBox}>
+            <Muted>Offene Dienste</Muted>
+            <Text
+              style={[
+                styles.kpiValue,
+                {
+                  color:
+                    clubAdminSummary.openClubDutySlots > 0
+                      ? colors.warning
+                      : colors.success,
+                },
+              ]}
+            >
+              {clubAdminSummary.openClubDutySlots}
+            </Text>
+          </View>
+          <View style={styles.kpiBox}>
+            <Muted>Heimspieltag</Muted>
+            <Text style={styles.kpiValueSmall}>
+              {clubAdminSummary.nextMatchday
+                ? formatGermanDate(clubAdminSummary.nextMatchday.matchday.date)
+                : "–"}
+            </Text>
+          </View>
+        </View>
+        {clubAdminSummary.nextMatchday ? (
+          <Muted>
+            {clubAdminSummary.nextMatchday.matchday.title} ·{" "}
+            {clubAdminSummary.nextMatchday.totalSlots > 0
+              ? `${clubAdminSummary.nextMatchday.assignedSlots}/${clubAdminSummary.nextMatchday.totalSlots} Dienste besetzt`
+              : "Keine Dienste angelegt"}
+          </Muted>
+        ) : null}
+      </Card>
+    );
+  }
+
+  function renderPersonalDutiesCard() {
+    if (personalDuties.length === 0) return null;
+    return (
+      <Card>
+        <View style={styles.rowBetween}>
+          <Title>Deine anstehenden Dienste</Title>
+          <Pressable onPress={() => router.push("/dienste")}>
+            <Text style={styles.linkText}>Alle ›</Text>
+          </Pressable>
+        </View>
+        {personalDuties
+          .slice(0, 4)
+          .map(({ duty, assignment, isLaundry, isSwapRequested }) => (
+            <Pressable
+              key={assignment.id}
+              onPress={() => router.push("/dienste")}
+              style={styles.dutyItem}
+            >
+              <View style={styles.rowBetween}>
+                <Text style={styles.newsTitle}>{duty.title}</Text>
+                {isSwapRequested ? (
+                  <Text style={styles.warningText}>Tausch gesucht</Text>
+                ) : null}
+              </View>
+              <Muted>
+                {duty.startAt ? `${formatDateTime(duty.startAt)} · ` : ""}
+                {DUTY_CATEGORY_LABELS[duty.category]}
+                {duty.hoursCredit > 0 ? ` · ${duty.hoursCredit} h` : ""}
+              </Muted>
+              {isLaundry && duty.jerseySet?.careInstructions ? (
+                <Text style={styles.careText}>
+                  ✨ {duty.jerseySet.careInstructions}
+                </Text>
+              ) : null}
+            </Pressable>
+          ))}
+      </Card>
+    );
+  }
+
+  function renderManagerOrgaCard() {
+    if (!managerOrgAlerts || managerOrgAlerts.totalAlerts === 0) return null;
+    return (
+      <Card style={styles.warningCard}>
+        <Title>Orga-Handlungsbedarf</Title>
+        {managerOrgAlerts.openTeamDutySlots > 0 ||
+        managerOrgAlerts.swapRequestCount > 0 ? (
+          <Pressable
+            onPress={() => router.push("/dienste")}
+            style={styles.orgaRow}
+          >
+            <Body>
+              📋 {managerOrgAlerts.openTeamDutySlots} offene Dienstplätze
+              {managerOrgAlerts.swapRequestCount > 0
+                ? ` · ${managerOrgAlerts.swapRequestCount} Tauschgesuche`
+                : ""}
+            </Body>
+          </Pressable>
+        ) : null}
+        {managerOrgAlerts.minorsMissingEmergencyContact > 0 ? (
+          <Pressable
+            onPress={() => router.push("/team")}
+            style={styles.orgaRow}
+          >
+            <Body>
+              🛡 {managerOrgAlerts.minorsMissingEmergencyContact} Jugendspieler
+              ohne Notfallkontakt
+            </Body>
+          </Pressable>
+        ) : null}
+        {managerOrgAlerts.unclaimedPlayersCount > 0 ? (
+          <Pressable
+            onPress={() => router.push("/team")}
+            style={styles.orgaRow}
+          >
+            <Body>
+              👤 {managerOrgAlerts.unclaimedPlayersCount} Spieler noch ohne
+              Login
+            </Body>
+          </Pressable>
+        ) : null}
+      </Card>
+    );
+  }
+
+  function renderAvailabilityCard() {
+    if (!activeMembership || !roleProfile.isPlayer) return null;
+    return (
+      <Card style={styles.statusCard}>
+        <View style={styles.statusHeader}>
+          <Text style={styles.statusLabel}>
+            Mein Status
+            {activeMembership.jerseyNumber
+              ? ` · #${activeMembership.jerseyNumber}`
+              : ""}
+            {activeMembership.primaryPosition
+              ? ` · ${HANDBALL_POSITION_LABELS[activeMembership.primaryPosition].short}`
+              : ""}
+          </Text>
+        </View>
+        <View style={styles.rsvpButtonRow}>
+          {STATUS_OPTIONS.map((opt) => {
+            const active = activeMembership.availabilityStatus === opt.value;
+            return (
+              <Pressable
+                key={opt.value}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+                onPress={() => availabilityMutation.mutate(opt.value)}
+                style={[
+                  styles.rsvpPill,
+                  active && {
+                    backgroundColor: opt.activeBg,
+                    borderColor: opt.activeBg,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.rsvpPillText,
+                    active && styles.rsvpPillTextActive,
+                  ]}
+                >
+                  {opt.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </Card>
+    );
+  }
+
   return (
     <Screen>
       <ScrollView
@@ -509,54 +1031,21 @@ export default function DashboardScreen() {
           </Title>
         )}
 
-        {/* Fitness-Status-Umschalter für Spieler */}
-        {activeMembership && hasMemberRole(activeTeam, "PLAYER") ? (
-          <Card style={styles.statusCard}>
-            <View style={styles.statusHeader}>
-              <Text style={styles.statusLabel}>
-                Mein Status
-                {activeMembership.jerseyNumber
-                  ? ` · #${activeMembership.jerseyNumber}`
-                  : ""}
-                {activeMembership.primaryPosition
-                  ? ` · ${HANDBALL_POSITION_LABELS[activeMembership.primaryPosition].short}`
-                  : ""}
-              </Text>
-            </View>
-            <View style={styles.rsvpButtonRow}>
-              {STATUS_OPTIONS.map((opt) => {
-                const active = activeMembership.availabilityStatus === opt.value;
-                return (
-                  <Pressable
-                    key={opt.value}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: active }}
-                    onPress={() => availabilityMutation.mutate(opt.value)}
-                    style={[
-                      styles.rsvpPill,
-                      active && {
-                        backgroundColor: opt.activeBg,
-                        borderColor: opt.activeBg,
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.rsvpPillText,
-                        active && styles.rsvpPillTextActive,
-                      ]}
-                    >
-                      {opt.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          </Card>
+        {/* Fitness-Status oben für reine Spieler */}
+        {showPlayerStatusTop ? renderAvailabilityCard() : null}
+
+        {/* Eltern-Hinweis fehlender Notfallkontakt */}
+        {childrenMissingEmergency.length > 0 ? (
+          <View style={styles.finesBanner}>
+            <Text style={styles.finesText}>
+              🛡 Notfallkontakt fehlt für{" "}
+              {childrenMissingEmergency.map((c) => c.childName).join(", ")}
+            </Text>
+          </View>
         ) : null}
 
-        {/* Offene Kassenstrafen (nur sichtbar wenn > 0 €) */}
-        {myOpenFinesCents > 0 ? (
+        {/* Offene Kassenstrafen für Nicht-Kassenwarte */}
+        {myOpenFinesCents > 0 && !roleProfile.isTreasurer ? (
           <View style={styles.finesBanner}>
             <Text style={styles.finesText}>
               💰 Mannschaftskasse: {myOpenFinesCount}{" "}
@@ -566,7 +1055,17 @@ export default function DashboardScreen() {
           </View>
         ) : null}
 
-        {/* Hero: Nächster Termin mit Treffpunkt, Maps-Link & 1-Klick-RSVP */}
+        {/* Primärer Fokus für reine Kassenwarte, Helfer oder Vereins-Admins */}
+        {showTreasurerTop ? renderTreasurerCard() : null}
+        {showHelperTop ? (
+          <>
+            {renderPersonalDutiesCard()}
+            {renderHelperHubCard()}
+          </>
+        ) : null}
+        {showClubAdminTop ? renderClubAdminCard() : null}
+
+        {/* Hero: Nächster Termin */}
         {nextEvent ? (
           <Card style={styles.heroCard}>
             <Pressable
@@ -585,6 +1084,14 @@ export default function DashboardScreen() {
                   </Text>
                   {nextEventNominated ? (
                     <Text style={styles.nominatedBadge}>Nominiert</Text>
+                  ) : roleProfile.isStaff &&
+                    nextEvent.type === "MATCH" &&
+                    nextEvent.matchDetails ? (
+                    <Text style={styles.metaBadge}>
+                      {nextEventNominatedCount > 0
+                        ? `${nextEventNominatedCount} nom.`
+                        : "Kader offen"}
+                    </Text>
                   ) : null}
                 </View>
               </View>
@@ -612,6 +1119,26 @@ export default function DashboardScreen() {
               {nextEvent.matchDetails?.jerseyColor ? (
                 <Muted>Trikot: {nextEvent.matchDetails.jerseyColor}</Muted>
               ) : null}
+              {carpoolSummary ? (
+                <Text style={styles.carpoolText}>
+                  🚗{" "}
+                  {carpoolSummary.bookedDriverName
+                    ? `Mitfahrt gebucht bei ${carpoolSummary.bookedDriverName}`
+                    : carpoolSummary.isOwnDriver
+                      ? `Du fährst (${carpoolSummary.totalAvailableSeats} frei)`
+                      : carpoolSummary.totalCarpools > 0
+                        ? `${carpoolSummary.totalAvailableSeats} freie Plätze (${carpoolSummary.totalCarpools} Fahrten)`
+                        : "Noch keine Fahrgemeinschaft"}
+                </Text>
+              ) : null}
+              {roleProfile.isStaff ? (
+                <Muted>
+                  {nextEvent.summary.accepted} zugesagt ·{" "}
+                  {nextEvent.summary.maybe} evtl. · {nextEvent.summary.declined}{" "}
+                  abgesagt · {nextEvent.summary.pending} offen (
+                  {nextEventResponseRate}%)
+                </Muted>
+              ) : null}
             </Pressable>
 
             {rsvpTargets.length > 0 ? (
@@ -636,7 +1163,139 @@ export default function DashboardScreen() {
           </Card>
         )}
 
-        {rsvpError ? <Text style={styles.errorText}>{rsvpError}</Text> : null}
+        {actionError ? <Text style={styles.errorText}>{actionError}</Text> : null}
+
+        {/* Betreuer: Orga-Checkliste direkt nach Hero */}
+        {roleProfile.primaryFocus === "TEAM_MANAGER"
+          ? renderManagerOrgaCard()
+          : null}
+
+        {/* Staff 3er-KPIs */}
+        {roleProfile.isStaff ? (
+          <View style={styles.kpiRow}>
+            <Pressable
+              onPress={() => router.push("/team")}
+              style={styles.kpiCard}
+            >
+              <Muted>Kader fit</Muted>
+              <Text style={[styles.kpiValue, { color: colors.success }]}>
+                {fitCount}/{players.length}
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() =>
+                nextEvent
+                  ? router.push(`/termine/${nextEvent.id}`)
+                  : router.push("/termine")
+              }
+              style={styles.kpiCard}
+            >
+              <Muted>Zusagen</Muted>
+              <Text style={[styles.kpiValue, { color: colors.primary }]}>
+                {nextEvent
+                  ? `${nextEvent.summary.accepted}/${players.length}`
+                  : "–"}
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => router.push("/team")}
+              style={styles.kpiCard}
+            >
+              <Muted>Ohne Login</Muted>
+              <Text
+                style={[
+                  styles.kpiValue,
+                  {
+                    color:
+                      unclaimedCount > 0 ? colors.warning : colors.text,
+                  },
+                ]}
+              >
+                {unclaimedCount}
+              </Text>
+            </Pressable>
+          </View>
+        ) : null}
+
+        {/* Trainer & Betreuer: Kader-Vorschau, Ausfall-Radar & Liga-Änderungen */}
+        {roleProfile.isStaff && staffReadiness.length > 0 ? (
+          <Card>
+            <View style={styles.rowBetween}>
+              <Title>Kader-Vorschau</Title>
+              <Pressable onPress={() => router.push("/termine")}>
+                <Text style={styles.linkText}>Alle ›</Text>
+              </Pressable>
+            </View>
+            {staffReadiness.map((item) => (
+              <Pressable
+                key={item.event.id}
+                onPress={() => router.push(`/termine/${item.event.id}`)}
+                style={styles.dutyItem}
+              >
+                <View style={styles.rowBetween}>
+                  <Text style={styles.newsTitle}>
+                    {item.event.type === "MATCH" && item.event.matchDetails
+                      ? item.event.matchDetails.opponentName
+                      : item.event.title}
+                  </Text>
+                  <Text
+                    style={{
+                      color: item.isLowAttendance
+                        ? colors.warning
+                        : colors.success,
+                      fontSize: 12,
+                      fontWeight: "700",
+                    }}
+                  >
+                    {item.accepted}/{players.length} ✓
+                  </Text>
+                </View>
+                <Muted>
+                  {formatDateTime(item.event.startAt)} · {item.pending} offen
+                  {item.needsNomination
+                    ? " · Kader offen"
+                    : item.nominatedCount > 0
+                      ? ` · ${item.nominatedCount} nominiert`
+                      : ""}
+                </Muted>
+              </Pressable>
+            ))}
+          </Card>
+        ) : null}
+
+        {roleProfile.isStaff && unavailablePlayers.length > 0 ? (
+          <Card>
+            <Title>Aktuelle Ausfälle ({unavailablePlayers.length})</Title>
+            <Body>
+              {unavailablePlayers
+                .slice(0, 8)
+                .map((p) => `${p.jerseyNumber ? `#${p.jerseyNumber} ` : ""}${p.name}`)
+                .join(" · ")}
+            </Body>
+          </Card>
+        ) : null}
+
+        {roleProfile.isStaff && recentLeagueChanges.length > 0 ? (
+          <Card>
+            <Title>Spielplan-Änderungen (7 Tage)</Title>
+            {recentLeagueChanges.map((log) => (
+              <View key={log.id} style={styles.dutyItem}>
+                <Body>{log.summary}</Body>
+                <Muted>Erkannt am {formatGermanDate(log.detectedAt)}</Muted>
+              </View>
+            ))}
+          </Card>
+        ) : null}
+
+        {/* Orga-Hinweise für Trainer (unterhalb der Kader-Vorschau) */}
+        {roleProfile.isStaff && roleProfile.primaryFocus !== "TEAM_MANAGER"
+          ? renderManagerOrgaCard()
+          : null}
+
+        {/* Spieler-Status für Mehrfachrollen (z. B. Spielertrainer) */}
+        {!showPlayerStatusTop && roleProfile.isPlayer
+          ? renderAvailabilityCard()
+          : null}
 
         {/* Kommende Termine & Schnell-RSVP (1-Klick pro Zeile) */}
         {rsvpTargets.length > 0 && followUpEvents.length > 0 && activeTarget ? (
@@ -747,43 +1406,17 @@ export default function DashboardScreen() {
           </Card>
         ) : null}
 
-        {/* Alle eigenen anstehenden Dienste */}
-        {personalDuties.length > 0 ? (
-          <Card>
-            <View style={styles.rowBetween}>
-              <Title>Deine anstehenden Dienste</Title>
-              <Pressable onPress={() => router.push("/dienste")}>
-                <Text style={styles.linkText}>Alle ›</Text>
-              </Pressable>
-            </View>
-            {personalDuties
-              .slice(0, 4)
-              .map(({ duty, assignment, isLaundry, isSwapRequested }) => (
-                <Pressable
-                  key={assignment.id}
-                  onPress={() => router.push("/dienste")}
-                  style={styles.dutyItem}
-                >
-                  <View style={styles.rowBetween}>
-                    <Text style={styles.newsTitle}>{duty.title}</Text>
-                    {isSwapRequested ? (
-                      <Text style={styles.warningText}>Tausch gesucht</Text>
-                    ) : null}
-                  </View>
-                  <Muted>
-                    {duty.startAt ? `${formatDateTime(duty.startAt)} · ` : ""}
-                    {DUTY_CATEGORY_LABELS[duty.category]}
-                    {duty.hoursCredit > 0 ? ` · ${duty.hoursCredit} h` : ""}
-                  </Muted>
-                  {isLaundry && duty.jerseySet?.careInstructions ? (
-                    <Text style={styles.careText}>
-                      ✨ {duty.jerseySet.careInstructions}
-                    </Text>
-                  ) : null}
-                </Pressable>
-              ))}
-          </Card>
-        ) : null}
+        {/* Zusatzrollen in Personalunion */}
+        {roleProfile.isTreasurer && !showTreasurerTop
+          ? renderTreasurerCard()
+          : null}
+        {roleProfile.isHelper && !showHelperTop ? renderHelperHubCard() : null}
+        {roleProfile.isClubAdmin && !showClubAdminTop
+          ? renderClubAdminCard()
+          : null}
+
+        {/* Persönliche Dienste (wenn nicht bereits ganz oben für reine Helfer) */}
+        {!showHelperTop ? renderPersonalDutiesCard() : null}
 
         {/* Offene Umfragen mit 1-Klick-Abstimmen */}
         {displayedPolls.length > 0 ? (
@@ -837,7 +1470,7 @@ export default function DashboardScreen() {
           </Card>
         ) : null}
 
-        {/* Team-News (nur anzeigen wenn vorhanden) */}
+        {/* Team-News */}
         {highlightedAnnouncements.length > 0 ? (
           <Card>
             <Title>Team-News</Title>
@@ -856,6 +1489,36 @@ export default function DashboardScreen() {
           </Card>
         ) : null}
 
+        {/* Verknüpfte Kinder-Profile (inkl. schnellem Team-Wechsel) */}
+        {me && me.guardianLinks.length > 0 ? (
+          <Card>
+            <Title>Verknüpfte Kinder-Profile</Title>
+            {me.guardianLinks.map((link) => {
+              const isOtherTeam = link.teamId !== activeTeam.teamId;
+              return (
+                <View key={link.id} style={styles.actionRow}>
+                  <View style={styles.flex}>
+                    <Text style={styles.newsTitle}>
+                      {link.childFirstName} {link.childLastName}
+                    </Text>
+                    <Muted>
+                      {link.teamName} · {link.relationship}
+                    </Muted>
+                  </View>
+                  {isOtherTeam ? (
+                    <Pressable
+                      onPress={() => setActiveTeamId(link.teamId)}
+                      style={styles.inlineActionBtn}
+                    >
+                      <Text style={styles.inlineActionText}>Wechseln</Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+              );
+            })}
+          </Card>
+        ) : null}
+
         <Button label="Abmelden" variant="secondary" onPress={logout} />
       </ScrollView>
     </Screen>
@@ -864,6 +1527,7 @@ export default function DashboardScreen() {
 
 const styles = StyleSheet.create({
   content: { padding: spacing(4), gap: spacing(3.5) },
+  flex: { flex: 1 },
   rowBetween: {
     flexDirection: "row",
     alignItems: "center",
@@ -891,6 +1555,57 @@ const styles = StyleSheet.create({
     paddingVertical: spacing(3),
   },
   finesText: { color: "#fde047", fontSize: 13, fontWeight: "700" },
+  warningCard: { borderColor: "rgba(234, 179, 8, 0.45)" },
+  orgaRow: {
+    paddingVertical: spacing(1.5),
+    borderTopColor: colors.border,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  kpiRow: { flexDirection: "row", gap: spacing(2) },
+  kpiCard: {
+    flex: 1,
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: radius.md,
+    padding: spacing(3),
+    gap: spacing(0.5),
+  },
+  kpiBox: {
+    flex: 1,
+    backgroundColor: colors.surfaceAlt,
+    borderRadius: radius.sm,
+    padding: spacing(2.5),
+    gap: spacing(0.5),
+  },
+  kpiValue: { color: colors.text, fontSize: 18, fontWeight: "800" },
+  kpiValueSmall: { color: colors.text, fontSize: 14, fontWeight: "800" },
+  actionRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing(2.5),
+    paddingVertical: spacing(2),
+    borderTopColor: colors.border,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  inlineActionBtn: {
+    minHeight: 40,
+    paddingHorizontal: spacing(3),
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surfaceAlt,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  inlineActionText: { color: colors.text, fontSize: 12, fontWeight: "700" },
+  hoursBox: {
+    backgroundColor: colors.surfaceAlt,
+    borderRadius: radius.sm,
+    padding: spacing(3),
+    gap: spacing(0.5),
+  },
   heroCard: { borderColor: "rgba(249, 115, 22, 0.45)", gap: spacing(3) },
   heroHeader: { gap: spacing(1) },
   heroEyebrow: {
@@ -925,6 +1640,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: spacing(2.5),
   },
+  carpoolText: { color: "#86efac", fontSize: 13, fontWeight: "600" },
   linkText: { color: colors.primary, fontSize: 13, fontWeight: "700" },
   warningText: { color: colors.warning, fontSize: 12, fontWeight: "600" },
   errorText: { color: colors.danger, fontSize: 13, fontWeight: "600" },

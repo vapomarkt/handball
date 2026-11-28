@@ -95,6 +95,7 @@ function TerminePageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const eventIdFromUrl = searchParams.get("eventId");
+  const actionFromUrl = searchParams.get("action");
 
   const [tab, setTab] = useState<ActiveTab>("events");
   const [typeFilter, setTypeFilter] = useState<"ALL" | EventType>("ALL");
@@ -128,6 +129,8 @@ function TerminePageContent() {
   const effectiveSelectedEventId = selectedEventId ?? eventIdFromUrl;
 
   const isStaff = isStaffMember(activeTeam);
+  const effectiveEventFormOpen =
+    eventFormOpen || (isStaff && actionFromUrl === "new");
 
   const effectiveTab: ActiveTab =
     !isStaff && (tab === "stats" || tab === "sync") ? "events" : tab;
@@ -889,9 +892,14 @@ function TerminePageContent() {
       {isStaff && (
         <>
           <EventFormDialog
-            key={`ev-form-${eventFormOpen}`}
-            open={eventFormOpen}
-            onOpenChange={setEventFormOpen}
+            key={`ev-form-${effectiveEventFormOpen}`}
+            open={effectiveEventFormOpen}
+            onOpenChange={(open) => {
+              setEventFormOpen(open);
+              if (!open && actionFromUrl === "new") {
+                router.replace("/termine", { scroll: false });
+              }
+            }}
             teamId={activeTeam.teamId}
             venues={venues}
             jerseySets={jerseySets}

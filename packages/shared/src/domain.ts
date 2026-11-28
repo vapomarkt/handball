@@ -20,6 +20,11 @@ export * from "../../../src/domain/schemas/onboarding-state";
 export * from "../../../src/domain/schemas/phone";
 export * from "../../../src/domain/services/onboarding-state-service";
 export * from "../../../src/domain/services/player-dashboard";
+export * from "../../../src/domain/services/role-dashboard";
+export type {
+  LeagueSyncChangeLogDTO,
+  SyncChangeType,
+} from "../../../src/domain/schemas/league";
 export { formatCentsEur } from "../../../src/domain/services/cashbox-service";
 export * from "../../../src/domain/schemas/buffet";
 export * from "../../../src/domain/services/buffet-presets";

@@ -103,6 +103,25 @@ export function canManageCashbox(
   return isTeamTreasurer(viewer, teamId);
 }
 
+/**
+ * Heimspiel-Buffet & Vorlagen verwalten:
+ * Staff (Admin, Trainer, Co-Trainer, Betreuer), Kassenwart, Eltern (inkl. GuardianLink) & Helfer.
+ */
+export function canManageBuffet(
+  viewer: ViewerContext,
+  teamId: string,
+  clubId: string
+): boolean {
+  if (isTeamStaff(viewer, teamId, clubId)) return true;
+  if (viewer.linkedChildTeamIds.includes(teamId)) return true;
+  const roles = getTeamRolesForViewer(viewer, teamId);
+  return (
+    roles.includes("TREASURER") ||
+    roles.includes("PARENT") ||
+    roles.includes("HELPER")
+  );
+}
+
 export function isTeamHeadCoachOrAdmin(
   viewer: ViewerContext,
   teamId: string,

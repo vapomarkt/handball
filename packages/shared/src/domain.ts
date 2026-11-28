@@ -21,6 +21,8 @@ export * from "../../../src/domain/schemas/phone";
 export * from "../../../src/domain/services/onboarding-state-service";
 export * from "../../../src/domain/services/player-dashboard";
 export { formatCentsEur } from "../../../src/domain/services/cashbox-service";
+export * from "../../../src/domain/schemas/buffet";
+export * from "../../../src/domain/services/buffet-presets";
 export {
   buildInviteShareText,
   formatShortCode,

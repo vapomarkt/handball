@@ -46,6 +46,7 @@ import type {
   TeamAnnouncementDTO,
   TeamPollDTO,
 } from "@/domain/schemas/community";
+import type { PersonalBuffetContributionDTO } from "@/domain/schemas/buffet";
 import type { WorkDutyDTO } from "@/domain/schemas/duty";
 import type {
   EventAttendanceResponseDTO,
@@ -80,6 +81,9 @@ export default function DashboardPage() {
   const [members, setMembers] = useState<TeamMemberResponseDTO[]>([]);
   const [events, setEvents] = useState<EventDTO[]>([]);
   const [duties, setDuties] = useState<WorkDutyDTO[]>([]);
+  const [myBuffetContributions, setMyBuffetContributions] = useState<
+    PersonalBuffetContributionDTO[]
+  >([]);
   const [announcements, setAnnouncements] = useState<TeamAnnouncementDTO[]>([]);
   const [polls, setPolls] = useState<TeamPollDTO[]>([]);
   const [cashbox, setCashbox] = useState<CashboxOverviewDTO | null>(null);
@@ -101,19 +105,25 @@ export default function DashboardPage() {
       fetch(`${base}/announcements`, { cache: "no-store" }),
       fetch(`${base}/polls`, { cache: "no-store" }),
       fetch(`${base}/cashbox`, { cache: "no-store" }),
+      fetch(`${base}/buffets`, { cache: "no-store" }),
       isStaff
         ? fetch(`${base}/members`, { cache: "no-store" })
         : Promise.resolve(null),
     ];
 
     Promise.all(requests)
-      .then(async ([eRes, dRes, aRes, pRes, cRes, mRes]) => {
+      .then(async ([eRes, dRes, aRes, pRes, cRes, bRes, mRes]) => {
         if (!active) return;
         if (eRes?.ok) setEvents((await eRes.json()).events ?? []);
         if (dRes?.ok) setDuties((await dRes.json()).duties ?? []);
         if (aRes?.ok) setAnnouncements((await aRes.json()).announcements ?? []);
         if (pRes?.ok) setPolls((await pRes.json()).polls ?? []);
         if (cRes?.ok) setCashbox(await cRes.json());
+        if (bRes?.ok) {
+          setMyBuffetContributions(
+            (await bRes.json()).myUpcomingContributions ?? []
+          );
+        }
         if (mRes?.ok) {
           setMembers((await mRes.json()).members ?? []);
         } else if (!isStaff) {
@@ -660,8 +670,13 @@ export default function DashboardPage() {
         </div>
       )}
 
-      {/* Persönliche Dienste (alle Kategorien inkl. Trikotwäsche-Pflegehinweis) */}
-      {!loadingData && <PlayerDutiesCard duties={personalDuties} />}
+      {/* Persönliche Dienste & eigene Buffet-Mitbring-Zusagen */}
+      {!loadingData && (
+        <PlayerDutiesCard
+          duties={personalDuties}
+          buffetContributions={myBuffetContributions}
+        />
+      )}
 
       {/* Offene Umfragen (1-Klick-Vote) & aktuelle Team-News */}
       {!loadingData && (

@@ -371,6 +371,8 @@ model Club {
   fineCatalogItems    FineCatalogItem[]
   teamCashEntries     TeamCashEntry[]
   jerseySets          JerseySet[]
+  buffetTemplates     BuffetTemplate[]
+  eventBuffets        EventBuffet[]
 
   @@map("club")
 }
@@ -431,6 +433,8 @@ model Team {
   fineCatalogItems    FineCatalogItem[]
   cashEntries         TeamCashEntry[]
   jerseySets          JerseySet[]
+  buffetTemplates     BuffetTemplate[]
+  eventBuffets        EventBuffet[]
 
   @@unique([clubId, seasonId, name])
   @@index([clubId])
@@ -476,8 +480,9 @@ model TeamMember {
   attendances     EventAttendance[]
   drivenCarpools  Carpool[]            @relation("CarpoolDriver")
   carpoolBookings CarpoolBooking[]     @relation("CarpoolPassenger")
-  dutyAssignments WorkDutyAssignment[]
-  cashEntries     TeamCashEntry[]
+  dutyAssignments     WorkDutyAssignment[]
+  cashEntries         TeamCashEntry[]
+  buffetContributions BuffetContribution[]
 
   @@unique([teamId, userId])
   @@index([clubId])
@@ -614,6 +619,7 @@ model Event {
   workDuties     WorkDuty[]
   trainingPlans  TrainingPlan[]
   scoutingNotes  ScoutingNote[]
+  buffet         EventBuffet?
 
   @@unique([teamId, externalId])
   @@index([clubId])
@@ -1096,6 +1102,9 @@ model TeamCashEntry {
   createdAt       DateTime        @default(now())
   updatedAt       DateTime        @updatedAt
 
+  buffetIncome  EventBuffet? @relation("BuffetCashIncome")
+  buffetExpense EventBuffet? @relation("BuffetCashExpense")
+
   @@index([teamId, status, createdAt])
   @@index([memberId])
   @@map("team_cash_entry")
@@ -1285,4 +1294,136 @@ model PushDevice {
 
   @@index([userId, enabled])
   @@map("push_device")
+}
+
+// ============================================================================
+// Heimspiel-Buffet: Vorlagen, Mitbringliste, Preisliste & Kassen-Abrechnung
+// ============================================================================
+
+enum BuffetCategory {
+  CAKE_SWEETS
+  SAVORY
+  DRINKS
+  EQUIPMENT
+  OTHER
+}
+
+model BuffetTemplate {
+  id              String   @id @default(cuid())
+  clubId          String
+  club            Club     @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  teamId          String
+  team            Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  name            String
+  description     String?
+  priceListFooter String?
+  isDefault       Boolean  @default(false)
+  createdByUserId String
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  items   BuffetTemplateItem[]
+  buffets EventBuffet[]
+
+  @@unique([teamId, name])
+  @@index([clubId])
+  @@index([teamId])
+  @@map("buffet_template")
+}
+
+model BuffetTemplateItem {
+  id              String         @id @default(cuid())
+  templateId      String
+  template        BuffetTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  category        BuffetCategory @default(CAKE_SWEETS)
+  title           String
+  unit            String?
+  quantityNeeded  Int            @default(1)
+  priceCents      Int?
+  priceUnit       String?
+  isDonationBased Boolean        @default(false)
+  showOnPriceList Boolean        @default(true)
+  allergenNote    String?
+  sortOrder       Int            @default(0)
+
+  @@index([templateId, sortOrder])
+  @@map("buffet_template_item")
+}
+
+model EventBuffet {
+  id                 String          @id @default(cuid())
+  clubId             String
+  club               Club            @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  teamId             String
+  team               Team            @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  eventId            String          @unique
+  event              Event           @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  templateId         String?
+  template           BuffetTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  title              String
+  notes              String?
+  priceListFooter    String?
+  allowExtraItems    Boolean         @default(true)
+  revenueCents       Int?
+  expensesCents      Int?
+  cashIncomeEntryId  String?         @unique
+  cashIncomeEntry    TeamCashEntry?  @relation("BuffetCashIncome", fields: [cashIncomeEntryId], references: [id], onDelete: SetNull)
+  cashExpenseEntryId String?         @unique
+  cashExpenseEntry   TeamCashEntry?  @relation("BuffetCashExpense", fields: [cashExpenseEntryId], references: [id], onDelete: SetNull)
+  settledAt          DateTime?
+  settledByUserId    String?
+  createdByUserId    String
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+
+  items EventBuffetItem[]
+
+  @@index([clubId])
+  @@index([teamId])
+  @@map("event_buffet")
+}
+
+model EventBuffetItem {
+  id              String         @id @default(cuid())
+  buffetId        String
+  buffet          EventBuffet    @relation(fields: [buffetId], references: [id], onDelete: Cascade)
+  category        BuffetCategory @default(CAKE_SWEETS)
+  title           String
+  unit            String?
+  quantityNeeded  Int            @default(1)
+  priceCents      Int?
+  priceUnit       String?
+  isDonationBased Boolean        @default(false)
+  showOnPriceList Boolean        @default(true)
+  isExtraItem     Boolean        @default(false)
+  allergenNote    String?
+  sortOrder       Int            @default(0)
+  createdByUserId String?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  contributions BuffetContribution[]
+
+  @@index([buffetId, sortOrder])
+  @@map("event_buffet_item")
+}
+
+model BuffetContribution {
+  id                  String          @id @default(cuid())
+  itemId              String
+  item                EventBuffetItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  contributorUserId   String?
+  contributorMemberId String?
+  contributorMember   TeamMember?     @relation(fields: [contributorMemberId], references: [id], onDelete: SetNull)
+  contributorName     String
+  quantity            Int             @default(1)
+  note                String?
+  brought             Boolean         @default(false)
+  createdAt           DateTime        @default(now())
+  updatedAt           DateTime        @updatedAt
+
+  @@index([itemId])
+  @@index([contributorUserId])
+  @@index([contributorMemberId])
+  @@map("buffet_contribution")
 }

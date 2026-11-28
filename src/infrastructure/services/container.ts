@@ -1,4 +1,5 @@
 import { LeagueProviderRegistry } from "@/domain/adapters/league-data-provider";
+import { BuffetService } from "@/domain/services/buffet-service";
 import { CarpoolService } from "@/domain/services/carpool-service";
 import { CashboxService } from "@/domain/services/cashbox-service";
 import { ClubService } from "@/domain/services/club-service";
@@ -45,6 +46,7 @@ import {
   PrismaScoutingRepository,
   PrismaTacticRepository,
 } from "../repositories/prisma-m4-repositories";
+import { PrismaBuffetRepository } from "../repositories/prisma-buffet-repository";
 import {
   PrismaCashboxRepository,
   PrismaCommunityRepository,
@@ -79,6 +81,7 @@ const tacticRepo = new PrismaTacticRepository();
 const scoutingRepo = new PrismaScoutingRepository();
 const communityRepo = new PrismaCommunityRepository();
 const cashboxRepo = new PrismaCashboxRepository();
+const buffetRepo = new PrismaBuffetRepository();
 
 async function fetchUrlText(url: string): Promise<string> {
   const res = await fetch(url, {
@@ -186,4 +189,11 @@ export const services = {
   ),
   community: new CommunityService(teamRepo, communityRepo),
   cashbox: new CashboxService(teamRepo, cashboxRepo),
+  buffet: new BuffetService(
+    teamRepo,
+    eventRepo,
+    memberRepo,
+    buffetRepo,
+    cashboxRepo
+  ),
 };

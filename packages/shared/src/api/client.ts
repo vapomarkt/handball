@@ -3,6 +3,13 @@ import type {
   RegisterPushTokenInput,
   UnregisterPushTokenInput,
 } from "../schemas/push";
+import type {
+  BuffetTemplateDTO,
+  CreateBuffetContributionInput,
+  EventBuffetDTO,
+  TeamBuffetsOverviewDTO,
+  UpdateBuffetContributionInput,
+} from "../../../../src/domain/schemas/buffet";
 import type { CarpoolDTO } from "../../../../src/domain/schemas/carpool";
 import type {
   CashboxOverviewDTO,
@@ -291,6 +298,70 @@ export class ThrowOffApiClient {
         method: "PATCH",
         body: JSON.stringify(input),
       }
+    );
+  }
+
+  listTeamBuffets(teamId: string): Promise<TeamBuffetsOverviewDTO> {
+    return this.request<TeamBuffetsOverviewDTO>(
+      `/api/v1/teams/${encodeURIComponent(teamId)}/buffets`
+    );
+  }
+
+  listBuffetTemplates(
+    teamId: string
+  ): Promise<{ templates: BuffetTemplateDTO[] }> {
+    return this.request<{ templates: BuffetTemplateDTO[] }>(
+      `/api/v1/teams/${encodeURIComponent(teamId)}/buffet-templates`
+    );
+  }
+
+  getEventBuffet(
+    teamId: string,
+    eventId: string
+  ): Promise<{ buffet: EventBuffetDTO | null }> {
+    return this.request<{ buffet: EventBuffetDTO | null }>(
+      `/api/v1/teams/${encodeURIComponent(teamId)}/events/${encodeURIComponent(eventId)}/buffet`
+    );
+  }
+
+  addBuffetContribution(
+    teamId: string,
+    eventId: string,
+    itemId: string,
+    input: Partial<CreateBuffetContributionInput>
+  ): Promise<{ buffet: EventBuffetDTO }> {
+    return this.request<{ buffet: EventBuffetDTO }>(
+      `/api/v1/teams/${encodeURIComponent(teamId)}/events/${encodeURIComponent(eventId)}/buffet/items/${encodeURIComponent(itemId)}/contributions`,
+      {
+        method: "POST",
+        body: JSON.stringify(input),
+      }
+    );
+  }
+
+  updateBuffetContribution(
+    teamId: string,
+    eventId: string,
+    contributionId: string,
+    input: UpdateBuffetContributionInput
+  ): Promise<{ buffet: EventBuffetDTO }> {
+    return this.request<{ buffet: EventBuffetDTO }>(
+      `/api/v1/teams/${encodeURIComponent(teamId)}/events/${encodeURIComponent(eventId)}/buffet/contributions/${encodeURIComponent(contributionId)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(input),
+      }
+    );
+  }
+
+  deleteBuffetContribution(
+    teamId: string,
+    eventId: string,
+    contributionId: string
+  ): Promise<{ buffet: EventBuffetDTO }> {
+    return this.request<{ buffet: EventBuffetDTO }>(
+      `/api/v1/teams/${encodeURIComponent(teamId)}/events/${encodeURIComponent(eventId)}/buffet/contributions/${encodeURIComponent(contributionId)}`,
+      { method: "DELETE" }
     );
   }
 }

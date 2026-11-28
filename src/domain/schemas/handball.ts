@@ -171,6 +171,22 @@ export function isTreasurerMember(
   return hasMemberRole(member, "TREASURER");
 }
 
+export const BUFFET_MANAGER_ROLES: readonly MemberRole[] = [
+  "CLUB_ADMIN",
+  "COACH",
+  "ASSISTANT_COACH",
+  "TEAM_MANAGER",
+  "TREASURER",
+  "PARENT",
+  "HELPER",
+];
+
+export function isBuffetManagerMember(
+  member: RoleBearingMember | null | undefined
+): boolean {
+  return hasAnyMemberRole(member, BUFFET_MANAGER_ROLES);
+}
+
 export function formatMemberRoles(
   roles: readonly MemberRole[],
   separator = " · "

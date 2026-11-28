@@ -36,12 +36,17 @@ import {
   shouldShowMatchScoreEditor,
   type EventDTO,
 } from "@/domain/schemas/event";
-import { hasMemberRole } from "@/domain/schemas/handball";
+import {
+  hasMemberRole,
+  isBuffetManagerMember,
+} from "@/domain/schemas/handball";
 import {
   JERSEY_CONDITION_LABELS,
   type JerseySetDTO,
 } from "@/domain/schemas/jersey-set";
 import type { TeamMemberResponseDTO } from "@/domain/schemas/member";
+import { BuffetSection } from "@/components/buffet/buffet-section";
+import { useAppContext } from "@/components/providers/app-context";
 import { CarpoolSection } from "./carpool-section";
 import {
   EventTypeBadge,
@@ -79,6 +84,8 @@ export function EventDetailDialog({
   usesResin = true,
   onUpdated,
 }: EventDetailDialogProps) {
+  const { activeTeam } = useAppContext();
+  const canManageBuffet = isStaff || isBuffetManagerMember(activeTeam);
   const md = event?.matchDetails ?? null;
 
   const [nominated, setNominated] = useState<string[]>(
@@ -651,6 +658,17 @@ export function EventDetailDialog({
                 </form>
               )}
             </div>
+          )}
+
+          {/* Heimspiel-Buffet (für Heimspiele, Turniere & Vereinsevents) */}
+          {((event.type === "MATCH" && md?.isHome) ||
+            event.type === "TOURNAMENT" ||
+            event.type === "CLUB_EVENT") && (
+            <BuffetSection
+              teamId={teamId}
+              eventId={event.id}
+              canManage={canManageBuffet}
+            />
           )}
 
           {/* Fahrgemeinschaften (M2b – für Punktspiele & Turniere) */}

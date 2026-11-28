@@ -491,6 +491,7 @@ export interface EventAttendanceEntity {
   clubId: string;
   teamId: string;
   memberUserId: string | null;
+  memberAvatarUrl?: string | null;
   memberFirstName: string;
   memberLastName: string;
   memberJerseyNumber: number | null;
@@ -505,6 +506,7 @@ export interface EventAttendancePublicDTO {
   id: string;
   eventId: string;
   memberId: string;
+  memberAvatarUrl?: string | null;
   memberFirstName: string;
   memberLastName: string;
   memberJerseyNumber: number | null;
@@ -573,6 +575,7 @@ export interface EventDTO {
 
 export interface MemberAttendanceStatDTO {
   memberId: string;
+  avatarUrl?: string | null;
   firstName: string;
   lastName: string;
   jerseyNumber: number | null;

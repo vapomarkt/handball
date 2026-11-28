@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { DUTY_CATEGORY_LABELS } from "@throwoff/shared";
 import React from "react";
-import { FlatList, RefreshControl, StyleSheet, Text } from "react-native";
+import { FlatList, RefreshControl, StyleSheet, Text, View } from "react-native";
 import {
   Button,
   Card,
@@ -10,12 +10,13 @@ import {
   Loading,
   Muted,
   Screen,
+  UserAvatar,
   formatDateTime,
 } from "../../src/components/ui";
 import { useActiveTeam } from "../../src/lib/active-team";
 import { api } from "../../src/lib/api";
 import { queryClient, queryKeys } from "../../src/lib/query-client";
-import { colors, spacing } from "../../src/theme";
+import { colors, radius, spacing } from "../../src/theme";
 
 export default function DiensteScreen() {
   const { activeTeam, activeMemberId } = useActiveTeam();
@@ -62,6 +63,23 @@ export default function DiensteScreen() {
               <Muted>
                 {item.openSlots} von {item.slotsNeeded} Plätzen frei · +{item.hoursCredit} Std.
               </Muted>
+              {item.assignments.length > 0 ? (
+                <View style={styles.assignedRow}>
+                  {item.assignments.map((a) => (
+                    <View key={a.id} style={styles.assignedChip}>
+                      <UserAvatar
+                        src={a.assignedMemberAvatarUrl}
+                        firstName={a.assignedMemberFirstName}
+                        lastName={a.assignedMemberLastName}
+                        size="2xs"
+                      />
+                      <Text style={styles.assignedName}>
+                        {a.assignedMemberFirstName} {a.assignedMemberLastName}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              ) : null}
               {mine ? (
                 <Text style={{ color: colors.success, fontWeight: "700" }}>Du bist eingetragen</Text>
               ) : item.openSlots > 0 && activeMemberId ? (
@@ -84,4 +102,25 @@ const styles = StyleSheet.create({
   list: { padding: spacing(4), gap: spacing(3) },
   category: { color: colors.primary, fontSize: 12, fontWeight: "700", textTransform: "uppercase" },
   title: { color: colors.text, fontSize: 17, fontWeight: "700" },
+  assignedRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: spacing(1.5),
+    paddingTop: spacing(0.5),
+  },
+  assignedChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing(1.5),
+    backgroundColor: colors.surfaceAlt,
+    borderRadius: radius.lg,
+    paddingLeft: spacing(1),
+    paddingRight: spacing(2.5),
+    paddingVertical: spacing(0.75),
+  },
+  assignedName: {
+    color: colors.text,
+    fontSize: 12,
+    fontWeight: "600",
+  },
 });

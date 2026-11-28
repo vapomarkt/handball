@@ -5,6 +5,7 @@ import { Check, HelpCircle, Loader2, Lock, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SelectNative } from "@/components/ui/select-native";
+import { UserAvatar } from "@/components/ui/user-avatar";
 import {
   DECLINE_REASON_CATEGORY_LABELS,
   RSVP_STATUS_LABELS,
@@ -20,6 +21,7 @@ interface RsvpControlsProps {
   eventId: string;
   memberId: string;
   memberLabel?: string;
+  memberAvatarUrl?: string | null;
   currentStatus: RsvpStatus;
   requireDeclineReason: boolean;
   rsvpDeadlineAt?: string | null;
@@ -41,6 +43,7 @@ export function RsvpControls({
   eventId,
   memberId,
   memberLabel,
+  memberAvatarUrl,
   currentStatus,
   requireDeclineReason,
   rsvpDeadlineAt = null,
@@ -118,8 +121,17 @@ export function RsvpControls({
       onClick={(e) => e.stopPropagation()}
     >
       {memberLabel && (
-        <p className="text-xs font-semibold text-muted-foreground">
-          Rückmeldung für <span className="text-foreground">{memberLabel}</span>
+        <p className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+          <UserAvatar
+            src={memberAvatarUrl}
+            name={memberLabel}
+            size="2xs"
+            decorative
+          />
+          <span>
+            Rückmeldung für{" "}
+            <span className="text-foreground">{memberLabel}</span>
+          </span>
         </p>
       )}
 

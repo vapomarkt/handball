@@ -37,6 +37,7 @@ import { Label } from "@/components/ui/label";
 import { PageHeader } from "@/components/ui/page-header";
 import { SelectNative } from "@/components/ui/select-native";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { UserAvatar } from "@/components/ui/user-avatar";
 import { formatGermanDate } from "@/domain/date-time";
 import {
   ANNOUNCEMENT_AUDIENCE_LABELS,
@@ -435,9 +436,17 @@ function KasseUndNewsContent() {
                           )}
                         </div>
                         <CardTitle className="text-base">{ann.title}</CardTitle>
-                        <CardDescription className="text-xs">
-                          Von {ann.authorName} ·{" "}
-                          {formatGermanDate(ann.createdAt)}
+                        <CardDescription className="flex items-center gap-1.5 text-xs">
+                          <UserAvatar
+                            src={ann.authorAvatarUrl}
+                            name={ann.authorName}
+                            size="2xs"
+                            decorative
+                          />
+                          <span>
+                            Von {ann.authorName} ·{" "}
+                            {formatGermanDate(ann.createdAt)}
+                          </span>
                         </CardDescription>
                       </div>
                       {isStaff && (
@@ -479,10 +488,18 @@ function KasseUndNewsContent() {
                 <Card key={poll.id} data-testid={`poll-${poll.id}`}>
                   <CardHeader className="pb-3">
                     <CardTitle className="text-base">{poll.question}</CardTitle>
-                    <CardDescription className="text-xs">
-                      Erstellt von {poll.createdByName} · {poll.totalVotes}{" "}
-                      {poll.totalVotes === 1 ? "Stimme" : "Stimmen"}
-                      {poll.allowMultiple ? " · Mehrfachauswahl" : ""}
+                    <CardDescription className="flex items-center gap-1.5 text-xs">
+                      <UserAvatar
+                        src={poll.createdByAvatarUrl}
+                        name={poll.createdByName}
+                        size="2xs"
+                        decorative
+                      />
+                      <span>
+                        Erstellt von {poll.createdByName} · {poll.totalVotes}{" "}
+                        {poll.totalVotes === 1 ? "Stimme" : "Stimmen"}
+                        {poll.allowMultiple ? " · Mehrfachauswahl" : ""}
+                      </span>
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-2">
@@ -605,8 +622,14 @@ function KasseUndNewsContent() {
                           {CASH_ENTRY_TYPE_LABELS[entry.type]}
                         </Badge>
                         {entry.memberName && (
-                          <span className="text-xs font-medium text-muted-foreground">
-                            · {entry.memberName}
+                          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                            <UserAvatar
+                              src={entry.memberAvatarUrl}
+                              name={entry.memberName}
+                              size="2xs"
+                              decorative
+                            />
+                            <span>{entry.memberName}</span>
                           </span>
                         )}
                       </div>

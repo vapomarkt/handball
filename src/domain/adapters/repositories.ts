@@ -181,3 +181,28 @@ export interface UserLookupRepository {
     name: string;
   } | null>;
 }
+
+export interface UserAvatarRecord {
+  data: Uint8Array;
+  mimeType: string;
+  updatedAt: Date;
+}
+
+export interface UserProfileRecord {
+  id: string;
+  email: string;
+  name: string;
+  image: string | null;
+}
+
+export interface UserAvatarRepository {
+  findAvatarByUserId(userId: string): Promise<UserAvatarRecord | null>;
+  updateAvatar(
+    userId: string,
+    avatar: { data: Uint8Array; mimeType: string; imageUrl: string } | null
+  ): Promise<UserProfileRecord | null>;
+  sharesClubWithUser(
+    viewerUserId: string,
+    targetUserId: string
+  ): Promise<boolean>;
+}

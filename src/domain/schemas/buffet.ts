@@ -203,6 +203,7 @@ export interface BuffetContributionDTO {
   contributorUserId: string | null;
   contributorMemberId: string | null;
   contributorName: string;
+  contributorAvatarUrl?: string | null;
   quantity: number;
   note: string | null;
   brought: boolean;

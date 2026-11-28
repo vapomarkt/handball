@@ -34,11 +34,41 @@ const BUFFET_INCLUDE = {
     orderBy: [{ sortOrder: "asc" as const }, { createdAt: "asc" as const }],
     include: {
       contributions: {
+        include: {
+          contributorMember: {
+            select: {
+              user: { select: { image: true } },
+            },
+          },
+        },
         orderBy: [{ createdAt: "asc" as const }],
       },
     },
   },
 };
+
+async function loadContributorAvatarMap(
+  rows: Array<{
+    items: Array<{
+      contributions: Array<{ contributorUserId: string | null }>;
+    }>;
+  }>
+): Promise<Map<string, string | null>> {
+  const ids = new Set<string>();
+  for (const r of rows) {
+    for (const item of r.items) {
+      for (const c of item.contributions) {
+        if (c.contributorUserId) ids.add(c.contributorUserId);
+      }
+    }
+  }
+  if (ids.size === 0) return new Map();
+  const users = await prisma.user.findMany({
+    where: { id: { in: Array.from(ids) } },
+    select: { id: true, image: true },
+  });
+  return new Map(users.map((u) => [u.id, u.image ?? null]));
+}
 
 function mapTemplate(row: {
   id: string;
@@ -132,6 +162,7 @@ function mapEventBuffet(
         itemId: string;
         contributorUserId: string | null;
         contributorMemberId: string | null;
+        contributorMember: { user: { image: string | null } | null } | null;
         contributorName: string;
         quantity: number;
         note: string | null;
@@ -142,7 +173,8 @@ function mapEventBuffet(
   },
   viewerUserId: string,
   viewerMemberIds: string[],
-  permissions: { canManage: boolean; canSettleCashbox: boolean }
+  permissions: { canManage: boolean; canSettleCashbox: boolean },
+  avatarMap: Map<string, string | null>
 ): EventBuffetDTO {
   const memberSet = new Set(viewerMemberIds);
   const items: EventBuffetItemDTO[] = sortBuffetItems(row.items).map((item) => {
@@ -152,6 +184,10 @@ function mapEventBuffet(
       contributorUserId: c.contributorUserId,
       contributorMemberId: c.contributorMemberId,
       contributorName: c.contributorName,
+      contributorAvatarUrl:
+        (c.contributorUserId ? avatarMap.get(c.contributorUserId) : null) ??
+        c.contributorMember?.user?.image ??
+        null,
       quantity: c.quantity,
       note: c.note,
       brought: c.brought,
@@ -365,8 +401,9 @@ export class PrismaBuffetRepository implements BuffetRepository {
       include: BUFFET_INCLUDE,
       orderBy: [{ event: { startAt: "asc" } }],
     });
+    const avatarMap = await loadContributorAvatarMap(rows);
     return rows.map((row) =>
-      mapEventBuffet(row, viewerUserId, viewerMemberIds, permissions)
+      mapEventBuffet(row, viewerUserId, viewerMemberIds, permissions, avatarMap)
     );
   }
 
@@ -380,9 +417,15 @@ export class PrismaBuffetRepository implements BuffetRepository {
       where: { eventId },
       include: BUFFET_INCLUDE,
     });
-    return row
-      ? mapEventBuffet(row, viewerUserId, viewerMemberIds, permissions)
-      : null;
+    if (!row) return null;
+    const avatarMap = await loadContributorAvatarMap([row]);
+    return mapEventBuffet(
+      row,
+      viewerUserId,
+      viewerMemberIds,
+      permissions,
+      avatarMap
+    );
   }
 
   private async findBuffetByIdOrThrow(
@@ -395,7 +438,14 @@ export class PrismaBuffetRepository implements BuffetRepository {
       where: { id: buffetId },
       include: BUFFET_INCLUDE,
     });
-    return mapEventBuffet(row, viewerUserId, viewerMemberIds, permissions);
+    const avatarMap = await loadContributorAvatarMap([row]);
+    return mapEventBuffet(
+      row,
+      viewerUserId,
+      viewerMemberIds,
+      permissions,
+      avatarMap
+    );
   }
 
   async createBuffet(
@@ -434,7 +484,14 @@ export class PrismaBuffetRepository implements BuffetRepository {
       },
       include: BUFFET_INCLUDE,
     });
-    return mapEventBuffet(row, viewerUserId, viewerMemberIds, permissions);
+    const avatarMap = await loadContributorAvatarMap([row]);
+    return mapEventBuffet(
+      row,
+      viewerUserId,
+      viewerMemberIds,
+      permissions,
+      avatarMap
+    );
   }
 
   async updateBuffet(
@@ -458,7 +515,14 @@ export class PrismaBuffetRepository implements BuffetRepository {
       },
       include: BUFFET_INCLUDE,
     });
-    return mapEventBuffet(row, viewerUserId, viewerMemberIds, permissions);
+    const avatarMap = await loadContributorAvatarMap([row]);
+    return mapEventBuffet(
+      row,
+      viewerUserId,
+      viewerMemberIds,
+      permissions,
+      avatarMap
+    );
   }
 
   async deleteBuffet(buffetId: string): Promise<void> {
@@ -491,7 +555,14 @@ export class PrismaBuffetRepository implements BuffetRepository {
       },
       include: BUFFET_INCLUDE,
     });
-    return mapEventBuffet(row, viewerUserId, viewerMemberIds, permissions);
+    const avatarMap = await loadContributorAvatarMap([row]);
+    return mapEventBuffet(
+      row,
+      viewerUserId,
+      viewerMemberIds,
+      permissions,
+      avatarMap
+    );
   }
 
   async findItemContext(itemId: string): Promise<BuffetItemContext | null> {

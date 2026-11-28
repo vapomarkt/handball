@@ -64,6 +64,7 @@ export interface MePayloadDTO {
     id: string;
     email: string;
     name: string;
+    image?: string | null;
   };
   onboardingState?: UserOnboardingStateDTO;
   authMethods?: AuthMethodsSummaryDTO;

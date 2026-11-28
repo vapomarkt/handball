@@ -16,6 +16,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { UserAvatar } from "@/components/ui/user-avatar";
 import { formatGermanDate } from "@/domain/date-time";
 import type {
   TeamAnnouncementDTO,
@@ -239,9 +240,17 @@ export function TeamPulseSection({
                 <p className="text-xs text-muted-foreground line-clamp-2 whitespace-pre-line">
                   {ann.body}
                 </p>
-                <p className="text-[11px] text-muted-foreground">
-                  {ann.authorName} · {formatNewsDate(ann.createdAt)}
-                </p>
+                <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                  <UserAvatar
+                    src={ann.authorAvatarUrl}
+                    name={ann.authorName}
+                    size="2xs"
+                    decorative
+                  />
+                  <span className="truncate">
+                    {ann.authorName} · {formatNewsDate(ann.createdAt)}
+                  </span>
+                </div>
               </Link>
             ))}
           </CardContent>

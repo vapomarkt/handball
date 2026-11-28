@@ -115,6 +115,7 @@ export interface TeamMemberEntity {
   clubId: string;
   teamId: string;
   userId: string | null;
+  avatarUrl?: string | null;
   role: MemberRole;
   roles?: MemberRole[];
   isClubAdmin?: boolean;
@@ -145,6 +146,7 @@ export interface TeamMemberPublicDTO {
   clubId: string;
   teamId: string;
   isClaimed: boolean;
+  avatarUrl?: string | null;
   role: MemberRole;
   roles: MemberRole[];
   isClubAdmin: boolean;

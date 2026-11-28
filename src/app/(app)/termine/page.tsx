@@ -52,6 +52,7 @@ import { CardListSkeleton, EmptyState } from "@/components/ui/empty-state";
 import { FilterChips } from "@/components/ui/filter-chips";
 import { PageHeader } from "@/components/ui/page-header";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { UserAvatar } from "@/components/ui/user-avatar";
 import { cn } from "@/lib/utils";
 import { formatGermanDate, formatGermanTime } from "@/domain/date-time";
 import {
@@ -165,12 +166,19 @@ function TerminePageContent() {
 
   const rsvpTargets = useMemo(() => {
     if (!me || !activeTeam) return [];
-    const targets: Array<{ memberId: string; label?: string }> = [];
+    const targets: Array<{
+      memberId: string;
+      label?: string;
+      avatarUrl?: string | null;
+    }> = [];
     const own = me.memberships.find(
       (m) => m.team.id === activeTeam.teamId && hasMemberRole(m, "PLAYER")
     );
     if (own) {
-      targets.push({ memberId: own.memberId });
+      targets.push({
+        memberId: own.memberId,
+        avatarUrl: me.user.image ?? null,
+      });
     }
     const children = me.guardianLinks.filter(
       (g) => g.teamId === activeTeam.teamId
@@ -179,6 +187,7 @@ function TerminePageContent() {
       targets.push({
         memberId: c.childMemberId,
         label: `${c.childFirstName} ${c.childLastName}`,
+        avatarUrl: c.childAvatarUrl ?? null,
       });
     }
     return targets;
@@ -693,6 +702,7 @@ function TerminePageContent() {
                                 eventId={ev.id}
                                 memberId={target.memberId}
                                 memberLabel={target.label}
+                                memberAvatarUrl={target.avatarUrl}
                                 currentStatus={currentStatus}
                                 requireDeclineReason={ev.requireDeclineReason}
                                 onUpdated={loadAll}
@@ -853,14 +863,23 @@ function TerminePageContent() {
                   className="space-y-1.5 rounded-lg border border-border p-3"
                 >
                   <div className="flex items-center justify-between gap-2 text-sm">
-                    <span className="font-semibold">
-                      {row.jerseyNumber ? `#${row.jerseyNumber} ` : ""}
-                      {row.firstName} {row.lastName}
-                      {row.primaryPosition ? (
-                        <span className="ml-1.5 font-mono text-xs text-muted-foreground">
-                          ({row.primaryPosition})
-                        </span>
-                      ) : null}
+                    <span className="flex items-center gap-2 min-w-0 font-semibold">
+                      <UserAvatar
+                        src={row.avatarUrl}
+                        firstName={row.firstName}
+                        lastName={row.lastName}
+                        size="sm"
+                        decorative
+                      />
+                      <span className="truncate">
+                        {row.jerseyNumber ? `#${row.jerseyNumber} ` : ""}
+                        {row.firstName} {row.lastName}
+                        {row.primaryPosition ? (
+                          <span className="ml-1.5 font-mono text-xs text-muted-foreground">
+                            ({row.primaryPosition})
+                          </span>
+                        ) : null}
+                      </span>
                     </span>
                     <span className="font-mono font-bold text-primary">
                       {row.participationRate}%

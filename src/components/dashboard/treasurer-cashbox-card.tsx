@@ -10,6 +10,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { UserAvatar } from "@/components/ui/user-avatar";
 import { formatGermanDate } from "@/domain/date-time";
 import type { CashboxOverviewDTO } from "@/domain/schemas/community";
 import { formatCentsEur } from "@/domain/services/cashbox-service";
@@ -143,16 +144,26 @@ export function TreasurerCashboxCard({
                   key={entry.id}
                   className="py-2.5 first:pt-0 last:pb-0 flex items-center justify-between gap-3"
                 >
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold text-foreground truncate">
-                      {entry.memberName ?? "Ohne Zuordnung"} ·{" "}
-                      <span className="font-mono text-amber-700 dark:text-amber-300">
-                        {formatCentsEur(entry.amountCents)}
-                      </span>
-                    </p>
-                    <p className="text-xs text-muted-foreground truncate">
-                      {entry.title} · {formatGermanDate(entry.createdAt)}
-                    </p>
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    {entry.memberName && (
+                      <UserAvatar
+                        src={entry.memberAvatarUrl}
+                        name={entry.memberName}
+                        size="sm"
+                        decorative
+                      />
+                    )}
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-foreground truncate">
+                        {entry.memberName ?? "Ohne Zuordnung"} ·{" "}
+                        <span className="font-mono text-amber-700 dark:text-amber-300">
+                          {formatCentsEur(entry.amountCents)}
+                        </span>
+                      </p>
+                      <p className="text-xs text-muted-foreground truncate">
+                        {entry.title} · {formatGermanDate(entry.createdAt)}
+                      </p>
+                    </div>
                   </div>
                   <Button
                     type="button"

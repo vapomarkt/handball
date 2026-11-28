@@ -47,6 +47,7 @@ export async function getOptionalViewerContext(
     userId: session.user.id,
     email: session.user.email,
     name: session.user.name,
+    image: session.user.image ?? null,
     memberships: memberships.map((m) => {
       const roles = normalizeMemberRoles({
         roles: m.roles,

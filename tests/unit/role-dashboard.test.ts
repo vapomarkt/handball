@@ -344,6 +344,7 @@ describe("role-dashboard domain helpers", () => {
       totalCarpools: 1,
       totalAvailableSeats: 2,
       bookedDriverName: "Sabine Müller",
+      bookedDriverAvatarUrl: null,
       isOwnDriver: false,
     });
 

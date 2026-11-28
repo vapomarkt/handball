@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { Activity, Ban, CheckCircle2, Loader2 } from "lucide-react";
 import type { MeMembership } from "@/components/providers/app-context";
+import { UserAvatar } from "@/components/ui/user-avatar";
 import {
   AVAILABILITY_STATUS_LABELS,
   HANDBALL_POSITION_LABELS,
@@ -14,6 +15,7 @@ import { cn } from "@/lib/utils";
 interface PlayerAvailabilitySwitcherProps {
   teamId: string;
   membership: MeMembership;
+  avatarUrl?: string | null;
   onStatusSaved: () => Promise<void> | void;
 }
 
@@ -49,6 +51,7 @@ const STATUS_OPTIONS: ReadonlyArray<{
 export function PlayerAvailabilitySwitcher({
   teamId,
   membership,
+  avatarUrl,
   onStatusSaved,
 }: PlayerAvailabilitySwitcherProps) {
   const [optimisticStatus, setOptimisticStatus] =
@@ -98,9 +101,14 @@ export function PlayerAvailabilitySwitcher({
           className="group flex items-center gap-2.5 min-w-0"
           title="Mein Spielerprofil öffnen"
         >
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-secondary text-secondary-foreground font-mono text-sm font-bold">
-            {membership.jerseyNumber ? `#${membership.jerseyNumber}` : "–"}
-          </span>
+          <UserAvatar
+            src={avatarUrl}
+            firstName={membership.firstName}
+            lastName={membership.lastName}
+            jerseyNumber={membership.jerseyNumber}
+            size="md"
+            decorative
+          />
           <div className="min-w-0">
             <p className="text-xs font-semibold text-muted-foreground leading-tight">
               Mein Status

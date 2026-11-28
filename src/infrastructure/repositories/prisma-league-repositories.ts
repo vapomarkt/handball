@@ -565,10 +565,23 @@ export class PrismaLeagueSyncRepository implements LeagueSyncRepository {
 
 const CARPOOL_INCLUDE = {
   event: { select: { clubId: true, teamId: true } },
-  driverMember: { select: { firstName: true, lastName: true, userId: true } },
+  driverMember: {
+    select: {
+      firstName: true,
+      lastName: true,
+      userId: true,
+      user: { select: { image: true } },
+    },
+  },
   bookings: {
     include: {
-      passengerMember: { select: { firstName: true, lastName: true } },
+      passengerMember: {
+        select: {
+          firstName: true,
+          lastName: true,
+          user: { select: { image: true } },
+        },
+      },
     },
     orderBy: { createdAt: "asc" as const },
   },
@@ -578,7 +591,12 @@ function mapCarpool(c: {
   id: string;
   eventId: string;
   driverMemberId: string;
-  driverMember: { firstName: string; lastName: string; userId: string | null };
+  driverMember: {
+    firstName: string;
+    lastName: string;
+    userId: string | null;
+    user: { image: string | null } | null;
+  };
   departureLocation: string;
   departureTime: string | null;
   totalSeats: number;
@@ -588,7 +606,11 @@ function mapCarpool(c: {
     id: string;
     carpoolId: string;
     passengerMemberId: string;
-    passengerMember: { firstName: string; lastName: string };
+    passengerMember: {
+      firstName: string;
+      lastName: string;
+      user: { image: string | null } | null;
+    };
     bookedByUserId: string;
     createdAt: Date;
   }>;
@@ -600,6 +622,7 @@ function mapCarpool(c: {
     driverFirstName: c.driverMember.firstName,
     driverLastName: c.driverMember.lastName,
     driverUserId: c.driverMember.userId,
+    driverAvatarUrl: c.driverMember.user?.image ?? null,
     departureLocation: c.departureLocation,
     departureTime: c.departureTime,
     totalSeats: c.totalSeats,
@@ -611,6 +634,7 @@ function mapCarpool(c: {
       passengerMemberId: b.passengerMemberId,
       passengerFirstName: b.passengerMember.firstName,
       passengerLastName: b.passengerMember.lastName,
+      passengerAvatarUrl: b.passengerMember.user?.image ?? null,
       bookedByUserId: b.bookedByUserId,
       createdAt: b.createdAt.toISOString(),
     })),
@@ -696,7 +720,13 @@ export class PrismaCarpoolRepository implements CarpoolRepository {
     const row = await prisma.carpoolBooking.create({
       data: input,
       include: {
-        passengerMember: { select: { firstName: true, lastName: true } },
+        passengerMember: {
+          select: {
+            firstName: true,
+            lastName: true,
+            user: { select: { image: true } },
+          },
+        },
       },
     });
     return {
@@ -705,6 +735,7 @@ export class PrismaCarpoolRepository implements CarpoolRepository {
       passengerMemberId: row.passengerMemberId,
       passengerFirstName: row.passengerMember.firstName,
       passengerLastName: row.passengerMember.lastName,
+      passengerAvatarUrl: row.passengerMember.user?.image ?? null,
       bookedByUserId: row.bookedByUserId,
       createdAt: row.createdAt.toISOString(),
     };

@@ -1,13 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Car, Loader2, MapPin, Plus, Trash2, UserCheck, X } from "lucide-react";
+import { Car, Loader2, MapPin, Plus, Trash2, X } from "lucide-react";
 import { useAppContext } from "@/components/providers/app-context";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SelectNative } from "@/components/ui/select-native";
+import { UserAvatar } from "@/components/ui/user-avatar";
 import { formatDepartureTime } from "@/domain/date-time";
 import type { CarpoolDTO } from "@/domain/schemas/carpool";
 import { getEffectiveRoles } from "@/domain/schemas/handball";
@@ -321,20 +322,30 @@ export function CarpoolSection({
                 className="rounded-lg border border-border bg-muted/20 p-3 text-xs space-y-2"
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div className="space-y-0.5">
-                    <p className="font-bold text-sm text-foreground">
-                      Fahrer: {cp.driverFirstName} {cp.driverLastName}
-                    </p>
-                    <p className="flex items-center gap-1 text-muted-foreground">
-                      <MapPin className="h-3 w-3 text-primary" />
-                      {cp.departureLocation}
-                      {cp.departureTime
-                        ? ` · ${formatDepartureTime(cp.departureTime)}`
-                        : ""}
-                    </p>
-                    {cp.notes && (
-                      <p className="text-muted-foreground">{cp.notes}</p>
-                    )}
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <UserAvatar
+                      src={cp.driverAvatarUrl}
+                      firstName={cp.driverFirstName}
+                      lastName={cp.driverLastName}
+                      size="sm"
+                      decorative
+                      className="mt-0.5"
+                    />
+                    <div className="space-y-0.5 min-w-0">
+                      <p className="font-bold text-sm text-foreground">
+                        Fahrer: {cp.driverFirstName} {cp.driverLastName}
+                      </p>
+                      <p className="flex items-center gap-1 text-muted-foreground">
+                        <MapPin className="h-3 w-3 text-primary shrink-0" />
+                        {cp.departureLocation}
+                        {cp.departureTime
+                          ? ` · ${formatDepartureTime(cp.departureTime)}`
+                          : ""}
+                      </p>
+                      {cp.notes && (
+                        <p className="text-muted-foreground">{cp.notes}</p>
+                      )}
+                    </div>
                   </div>
 
                   <div className="flex items-center gap-1.5">
@@ -369,10 +380,18 @@ export function CarpoolSection({
                         <Badge
                           key={b.id}
                           variant="outline"
-                          className="gap-1 font-normal"
+                          className="gap-1.5 pl-1 font-normal"
                         >
-                          <UserCheck className="h-3 w-3 text-emerald-600" />
-                          {b.passengerFirstName} {b.passengerLastName}
+                          <UserAvatar
+                            src={b.passengerAvatarUrl}
+                            firstName={b.passengerFirstName}
+                            lastName={b.passengerLastName}
+                            size="2xs"
+                            decorative
+                          />
+                          <span>
+                            {b.passengerFirstName} {b.passengerLastName}
+                          </span>
                           {(b.bookedByUserId === me?.user.id || isStaff) && (
                             <button
                               type="button"

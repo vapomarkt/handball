@@ -349,6 +349,7 @@ export class DutyService {
       teamId,
       roster.map((m) => ({
         id: m.id,
+        avatarUrl: m.avatarUrl ?? null,
         firstName: m.firstName,
         lastName: m.lastName,
         role: m.role,

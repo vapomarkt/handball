@@ -58,6 +58,7 @@ import {
   Muted,
   Screen,
   Title,
+  UserAvatar,
   formatDateTime,
 } from "../../src/components/ui";
 import { useActiveTeam } from "../../src/lib/active-team";
@@ -572,7 +573,8 @@ export default function DashboardScreen() {
   function renderRsvpButtons(
     event: EventDTO,
     memberId: string,
-    memberLabel?: string
+    memberLabel?: string,
+    memberAvatarUrl?: string | null
   ) {
     const currentStatus = getMemberRsvpStatus(event, memberId);
     const locked = isEventRsvpLocked(event, roleProfile.isStaff, nowMs);
@@ -582,9 +584,16 @@ export default function DashboardScreen() {
     return (
       <View key={key} style={styles.rsvpBlock}>
         {memberLabel ? (
-          <Text style={styles.rsvpTargetLabel}>
-            Rückmeldung für {memberLabel}
-          </Text>
+          <View style={styles.inlineAvatarRow}>
+            <UserAvatar
+              src={memberAvatarUrl}
+              name={memberLabel}
+              size="2xs"
+            />
+            <Text style={styles.rsvpTargetLabel}>
+              Rückmeldung für {memberLabel}
+            </Text>
+          </View>
         ) : null}
 
         {locked ? (
@@ -723,6 +732,13 @@ export default function DashboardScreen() {
         ) : (
           treasurerOpenFines.map((entry) => (
             <View key={entry.id} style={styles.actionRow}>
+              {entry.memberName ? (
+                <UserAvatar
+                  src={entry.memberAvatarUrl}
+                  name={entry.memberName}
+                  size="sm"
+                />
+              ) : null}
               <View style={styles.flex}>
                 <Text style={styles.newsTitle}>
                   {entry.memberName ?? "Ohne Zuordnung"} ·{" "}
@@ -997,9 +1013,19 @@ export default function DashboardScreen() {
         }
       >
         {/* Header & Team-Switcher */}
-        <Muted>
-          Hallo {me?.user.name} · {formatMemberRoles(activeTeam.roles)}
-        </Muted>
+        <View style={styles.greetingRow}>
+          <UserAvatar
+            src={me?.user.image}
+            name={me?.user.name}
+            email={me?.user.email}
+            size="sm"
+          />
+          <View style={styles.flex}>
+            <Muted>
+              Hallo {me?.user.name} · {formatMemberRoles(activeTeam.roles)}
+            </Muted>
+          </View>
+        </View>
 
         {teams.length > 1 ? (
           <ScrollView horizontal showsHorizontalScrollIndicator={false}>
@@ -1120,16 +1146,27 @@ export default function DashboardScreen() {
                 <Muted>Trikot: {nextEvent.matchDetails.jerseyColor}</Muted>
               ) : null}
               {carpoolSummary ? (
-                <Text style={styles.carpoolText}>
-                  🚗{" "}
-                  {carpoolSummary.bookedDriverName
-                    ? `Mitfahrt gebucht bei ${carpoolSummary.bookedDriverName}`
-                    : carpoolSummary.isOwnDriver
+                carpoolSummary.bookedDriverName ? (
+                  <View style={styles.inlineAvatarRow}>
+                    <UserAvatar
+                      src={carpoolSummary.bookedDriverAvatarUrl}
+                      name={carpoolSummary.bookedDriverName}
+                      size="2xs"
+                    />
+                    <Text style={styles.carpoolText}>
+                      Mitfahrt gebucht bei {carpoolSummary.bookedDriverName}
+                    </Text>
+                  </View>
+                ) : (
+                  <Text style={styles.carpoolText}>
+                    🚗{" "}
+                    {carpoolSummary.isOwnDriver
                       ? `Du fährst (${carpoolSummary.totalAvailableSeats} frei)`
                       : carpoolSummary.totalCarpools > 0
                         ? `${carpoolSummary.totalAvailableSeats} freie Plätze (${carpoolSummary.totalCarpools} Fahrten)`
                         : "Noch keine Fahrgemeinschaft"}
-                </Text>
+                  </Text>
+                )
               ) : null}
               {roleProfile.isStaff ? (
                 <Muted>
@@ -1147,7 +1184,8 @@ export default function DashboardScreen() {
                   renderRsvpButtons(
                     nextEvent,
                     t.memberId,
-                    t.isOwn ? undefined : t.label
+                    t.isOwn ? undefined : t.label,
+                    t.avatarUrl
                   )
                 )}
               </View>
@@ -1266,12 +1304,21 @@ export default function DashboardScreen() {
         {roleProfile.isStaff && unavailablePlayers.length > 0 ? (
           <Card>
             <Title>Aktuelle Ausfälle ({unavailablePlayers.length})</Title>
-            <Body>
-              {unavailablePlayers
-                .slice(0, 8)
-                .map((p) => `${p.jerseyNumber ? `#${p.jerseyNumber} ` : ""}${p.name}`)
-                .join(" · ")}
-            </Body>
+            <View style={styles.unavailableWrap}>
+              {unavailablePlayers.slice(0, 8).map((p) => (
+                <View key={p.memberId} style={styles.unavailableChip}>
+                  <UserAvatar
+                    src={p.avatarUrl}
+                    name={p.name}
+                    size="2xs"
+                  />
+                  <Text style={styles.unavailableText}>
+                    {p.jerseyNumber ? `#${p.jerseyNumber} ` : ""}
+                    {p.name}
+                  </Text>
+                </View>
+              ))}
+            </View>
           </Card>
         ) : null}
 
@@ -1353,10 +1400,16 @@ export default function DashboardScreen() {
                       onPress={() => setSelectedTargetId(t.memberId)}
                       style={[
                         styles.chip,
+                        styles.chipWithAvatar,
                         t.memberId === activeTarget.memberId &&
                           styles.chipActive,
                       ]}
                     >
+                      <UserAvatar
+                        src={t.avatarUrl}
+                        name={t.avatarName ?? t.label}
+                        size="2xs"
+                      />
                       <Text
                         style={[
                           styles.chipText,
@@ -1480,9 +1533,16 @@ export default function DashboardScreen() {
                   {a.isPinned ? "📌 " : ""}
                   {a.title}
                 </Text>
-                <Muted>
-                  {a.authorName} · {formatDateTime(a.createdAt)}
-                </Muted>
+                <View style={styles.inlineAvatarRow}>
+                  <UserAvatar
+                    src={a.authorAvatarUrl}
+                    name={a.authorName}
+                    size="2xs"
+                  />
+                  <Muted>
+                    {a.authorName} · {formatDateTime(a.createdAt)}
+                  </Muted>
+                </View>
                 <Body>{a.body}</Body>
               </View>
             ))}
@@ -1497,6 +1557,12 @@ export default function DashboardScreen() {
               const isOtherTeam = link.teamId !== activeTeam.teamId;
               return (
                 <View key={link.id} style={styles.actionRow}>
+                  <UserAvatar
+                    src={link.childAvatarUrl}
+                    firstName={link.childFirstName}
+                    lastName={link.childLastName}
+                    size="sm"
+                  />
                   <View style={styles.flex}>
                     <Text style={styles.newsTitle}>
                       {link.childFirstName} {link.childLastName}
@@ -1528,6 +1594,16 @@ export default function DashboardScreen() {
 const styles = StyleSheet.create({
   content: { padding: spacing(4), gap: spacing(3.5) },
   flex: { flex: 1 },
+  greetingRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing(2.5),
+  },
+  inlineAvatarRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing(1.5),
+  },
   rowBetween: {
     flexDirection: "row",
     alignItems: "center",
@@ -1541,8 +1617,34 @@ const styles = StyleSheet.create({
     borderRadius: radius.lg,
     backgroundColor: colors.surfaceAlt,
   },
+  chipWithAvatar: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing(1.5),
+    paddingLeft: spacing(1.5),
+  },
   chipActive: { backgroundColor: colors.primary },
   chipText: { color: colors.text, fontWeight: "600", fontSize: 13 },
+  unavailableWrap: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: spacing(1.5),
+  },
+  unavailableChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing(1.5),
+    backgroundColor: colors.surfaceAlt,
+    borderRadius: radius.lg,
+    paddingLeft: spacing(1),
+    paddingRight: spacing(2.5),
+    paddingVertical: spacing(1),
+  },
+  unavailableText: {
+    color: colors.text,
+    fontSize: 12,
+    fontWeight: "600",
+  },
   statusCard: { gap: spacing(2) },
   statusHeader: { flexDirection: "row", justifyContent: "space-between" },
   statusLabel: { color: colors.textMuted, fontSize: 13, fontWeight: "600" },

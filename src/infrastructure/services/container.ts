@@ -25,6 +25,7 @@ import { ScoutingService } from "@/domain/services/scouting-service";
 import { SeasonCatalogService } from "@/domain/services/season-catalog-service";
 import { TacticService } from "@/domain/services/tactic-service";
 import { TrainingService } from "@/domain/services/training-service";
+import { UserAvatarService } from "@/domain/services/user-avatar-service";
 import { VenueService } from "@/domain/services/venue-service";
 import { Handball360HttpClient } from "../leagues/handball360-http-client";
 import {
@@ -57,6 +58,7 @@ import {
   PrismaInviteRepository,
   PrismaMemberRepository,
   PrismaTeamRepository,
+  PrismaUserAvatarRepository,
   PrismaUserLookupRepository,
 } from "../repositories/prisma-repositories";
 import { PrismaSeasonCatalogRepository } from "../repositories/prisma-season-catalog-repository";
@@ -67,6 +69,7 @@ const memberRepo = new PrismaMemberRepository();
 const inviteRepo = new PrismaInviteRepository();
 const guardianRepo = new PrismaGuardianRepository();
 const userLookupRepo = new PrismaUserLookupRepository();
+const userAvatarRepo = new PrismaUserAvatarRepository();
 const venueRepo = new PrismaVenueRepository();
 const jerseySetRepo = new PrismaJerseySetRepository();
 const eventRepo = new PrismaEventRepository();
@@ -150,6 +153,7 @@ export const services = {
     fetchNuligaClubLogo
   ),
   club: clubService,
+  userAvatar: new UserAvatarService(userAvatarRepo),
   leagueCatalog: new LeagueCatalogService(leagueCatalogRepo),
   seasonCatalog: new SeasonCatalogService(seasonCatalogRepo),
   leagueDirectory: leagueDirectoryService,

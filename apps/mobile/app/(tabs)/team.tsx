@@ -2,7 +2,14 @@ import { useQuery } from "@tanstack/react-query";
 import { formatMemberRoles, getEffectiveRoles } from "@throwoff/shared";
 import React from "react";
 import { FlatList, RefreshControl, StyleSheet, Text, View } from "react-native";
-import { EmptyState, ErrorState, Loading, Muted, Screen } from "../../src/components/ui";
+import {
+  EmptyState,
+  ErrorState,
+  Loading,
+  Muted,
+  Screen,
+  UserAvatar,
+} from "../../src/components/ui";
 import { useActiveTeam } from "../../src/lib/active-team";
 import { api } from "../../src/lib/api";
 import { queryKeys } from "../../src/lib/query-client";
@@ -47,9 +54,15 @@ export default function TeamScreen() {
           );
           return (
             <View style={styles.row}>
-              <Text style={styles.number}>{item.jerseyNumber ?? "–"}</Text>
+              <UserAvatar
+                src={item.avatarUrl}
+                firstName={item.firstName}
+                lastName={item.lastName}
+                size="md"
+              />
               <View style={styles.flex}>
                 <Text style={styles.name}>
+                  {item.jerseyNumber != null ? `#${item.jerseyNumber} ` : ""}
                   {item.firstName} {item.lastName}
                 </Text>
                 <Muted>
@@ -89,7 +102,6 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     padding: spacing(3),
   },
-  number: { color: colors.primary, fontSize: 20, fontWeight: "800", width: 36, textAlign: "center" },
   flex: { flex: 1 },
   name: { color: colors.text, fontSize: 16, fontWeight: "600" },
   dot: { width: 10, height: 10, borderRadius: 5 },

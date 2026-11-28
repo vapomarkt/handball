@@ -8,7 +8,10 @@ import {
   MemberRepository,
   TeamRecord,
   TeamRepository,
+  UserAvatarRecord,
+  UserAvatarRepository,
   UserLookupRepository,
+  UserProfileRecord,
 } from "@/domain/adapters/repositories";
 import { ClubDTO, SeasonDTO } from "@/domain/schemas/club";
 import {
@@ -393,10 +396,27 @@ export class PrismaTeamRepository implements TeamRepository {
   }
 }
 
+const MEMBER_USER_INCLUDE = {
+  user: { select: { image: true } },
+} as const;
+
+function mapMember(
+  row: Omit<TeamMemberEntity, "avatarUrl"> & {
+    user?: { image: string | null } | null;
+  }
+): TeamMemberEntity {
+  const { user, ...rest } = row;
+  return {
+    ...rest,
+    avatarUrl: user?.image ?? null,
+  };
+}
+
 export class PrismaMemberRepository implements MemberRepository {
   async findByTeamId(teamId: string): Promise<TeamMemberEntity[]> {
-    return prisma.teamMember.findMany({
+    const rows = await prisma.teamMember.findMany({
       where: { teamId },
+      include: MEMBER_USER_INCLUDE,
       orderBy: [
         { role: "asc" },
         { jerseyNumber: "asc" },
@@ -404,19 +424,26 @@ export class PrismaMemberRepository implements MemberRepository {
         { firstName: "asc" },
       ],
     });
+    return rows.map(mapMember);
   }
 
   async findById(memberId: string): Promise<TeamMemberEntity | null> {
-    return prisma.teamMember.findUnique({ where: { id: memberId } });
+    const row = await prisma.teamMember.findUnique({
+      where: { id: memberId },
+      include: MEMBER_USER_INCLUDE,
+    });
+    return row ? mapMember(row) : null;
   }
 
   async findByTeamAndUser(
     teamId: string,
     userId: string
   ): Promise<TeamMemberEntity | null> {
-    return prisma.teamMember.findFirst({
+    const row = await prisma.teamMember.findFirst({
       where: { teamId, userId },
+      include: MEMBER_USER_INCLUDE,
     });
+    return row ? mapMember(row) : null;
   }
 
   async create(
@@ -433,7 +460,7 @@ export class PrismaMemberRepository implements MemberRepository {
       roles,
       input.roles ? null : input.role
     );
-    return prisma.teamMember.create({
+    const row = await prisma.teamMember.create({
       data: {
         clubId,
         teamId,
@@ -456,24 +483,30 @@ export class PrismaMemberRepository implements MemberRepository {
         email: input.email ?? null,
         phone: input.phone ?? null,
       },
+      include: MEMBER_USER_INCLUDE,
     });
+    return mapMember(row);
   }
 
   async update(
     memberId: string,
     input: UpdateTeamMemberInput
   ): Promise<TeamMemberEntity> {
-    return prisma.teamMember.update({
+    const row = await prisma.teamMember.update({
       where: { id: memberId },
       data: input,
+      include: MEMBER_USER_INCLUDE,
     });
+    return mapMember(row);
   }
 
   async assignUser(memberId: string, userId: string): Promise<TeamMemberEntity> {
-    return prisma.teamMember.update({
+    const row = await prisma.teamMember.update({
       where: { id: memberId },
       data: { userId },
+      include: MEMBER_USER_INCLUDE,
     });
+    return mapMember(row);
   }
 
   async delete(memberId: string): Promise<void> {
@@ -526,7 +559,9 @@ export class PrismaInviteRepository implements InviteRepository {
             season: { select: { name: true } },
           },
         },
-        targetMember: true,
+        targetMember: {
+          include: MEMBER_USER_INCLUDE,
+        },
       },
     });
     if (!row) return null;
@@ -537,7 +572,7 @@ export class PrismaInviteRepository implements InviteRepository {
       clubLogoUrl: row.club.logoUrl,
       teamName: row.team.name,
       seasonName: row.team.season.name,
-      targetMember: row.targetMember,
+      targetMember: row.targetMember ? mapMember(row.targetMember) : null,
     };
   }
 
@@ -588,13 +623,14 @@ export class PrismaGuardianRepository implements GuardianRepository {
     const rows = await prisma.guardianLink.findMany({
       where: { guardianUserId: userId },
       include: {
-        guardianUser: { select: { name: true, email: true } },
+        guardianUser: { select: { name: true, email: true, image: true } },
         childMember: {
           select: {
             firstName: true,
             lastName: true,
             teamId: true,
             team: { select: { name: true } },
+            user: { select: { image: true } },
           },
         },
       },
@@ -606,9 +642,11 @@ export class PrismaGuardianRepository implements GuardianRepository {
       guardianUserId: r.guardianUserId,
       guardianName: r.guardianUser.name,
       guardianEmail: r.guardianUser.email,
+      guardianAvatarUrl: r.guardianUser.image ?? null,
       childMemberId: r.childMemberId,
       childFirstName: r.childMember.firstName,
       childLastName: r.childMember.lastName,
+      childAvatarUrl: r.childMember.user?.image ?? null,
       teamId: r.childMember.teamId,
       teamName: r.childMember.team.name,
       relationship: r.relationship,
@@ -620,13 +658,14 @@ export class PrismaGuardianRepository implements GuardianRepository {
     const rows = await prisma.guardianLink.findMany({
       where: { childMember: { teamId } },
       include: {
-        guardianUser: { select: { name: true, email: true } },
+        guardianUser: { select: { name: true, email: true, image: true } },
         childMember: {
           select: {
             firstName: true,
             lastName: true,
             teamId: true,
             team: { select: { name: true } },
+            user: { select: { image: true } },
           },
         },
       },
@@ -638,9 +677,11 @@ export class PrismaGuardianRepository implements GuardianRepository {
       guardianUserId: r.guardianUserId,
       guardianName: r.guardianUser.name,
       guardianEmail: r.guardianUser.email,
+      guardianAvatarUrl: r.guardianUser.image ?? null,
       childMemberId: r.childMemberId,
       childFirstName: r.childMember.firstName,
       childLastName: r.childMember.lastName,
+      childAvatarUrl: r.childMember.user?.image ?? null,
       teamId: r.childMember.teamId,
       teamName: r.childMember.team.name,
       relationship: r.relationship,
@@ -680,13 +721,14 @@ export class PrismaGuardianRepository implements GuardianRepository {
     const r = await prisma.guardianLink.create({
       data: input,
       include: {
-        guardianUser: { select: { name: true, email: true } },
+        guardianUser: { select: { name: true, email: true, image: true } },
         childMember: {
           select: {
             firstName: true,
             lastName: true,
             teamId: true,
             team: { select: { name: true } },
+            user: { select: { image: true } },
           },
         },
       },
@@ -696,9 +738,11 @@ export class PrismaGuardianRepository implements GuardianRepository {
       guardianUserId: r.guardianUserId,
       guardianName: r.guardianUser.name,
       guardianEmail: r.guardianUser.email,
+      guardianAvatarUrl: r.guardianUser.image ?? null,
       childMemberId: r.childMemberId,
       childFirstName: r.childMember.firstName,
       childLastName: r.childMember.lastName,
+      childAvatarUrl: r.childMember.user?.image ?? null,
       teamId: r.childMember.teamId,
       teamName: r.childMember.team.name,
       relationship: r.relationship,
@@ -717,5 +761,108 @@ export class PrismaUserLookupRepository implements UserLookupRepository {
       where: { email: email.toLowerCase() },
       select: { id: true, email: true, name: true },
     });
+  }
+}
+
+export class PrismaUserAvatarRepository implements UserAvatarRepository {
+  async findAvatarByUserId(userId: string): Promise<UserAvatarRecord | null> {
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        avatarData: true,
+        avatarMimeType: true,
+        updatedAt: true,
+      },
+    });
+    if (!user?.avatarData || !user.avatarMimeType) return null;
+    return {
+      data: new Uint8Array(user.avatarData),
+      mimeType: user.avatarMimeType,
+      updatedAt: user.updatedAt,
+    };
+  }
+
+  async updateAvatar(
+    userId: string,
+    avatar: { data: Uint8Array; mimeType: string; imageUrl: string } | null
+  ): Promise<UserProfileRecord | null> {
+    const exists = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true },
+    });
+    if (!exists) return null;
+
+    const updated = await prisma.user.update({
+      where: { id: userId },
+      data: avatar
+        ? {
+            avatarData: Uint8Array.from(avatar.data),
+            avatarMimeType: avatar.mimeType,
+            image: avatar.imageUrl,
+          }
+        : {
+            avatarData: null,
+            avatarMimeType: null,
+            image: null,
+          },
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        image: true,
+      },
+    });
+    return {
+      id: updated.id,
+      email: updated.email,
+      name: updated.name,
+      image: updated.image,
+    };
+  }
+
+  async sharesClubWithUser(
+    viewerUserId: string,
+    targetUserId: string
+  ): Promise<boolean> {
+    if (viewerUserId === targetUserId) return true;
+
+    const [viewerMemberships, viewerGuardians] = await Promise.all([
+      prisma.teamMember.findMany({
+        where: { userId: viewerUserId },
+        select: { clubId: true },
+      }),
+      prisma.guardianLink.findMany({
+        where: { guardianUserId: viewerUserId },
+        select: { childMember: { select: { clubId: true } } },
+      }),
+    ]);
+
+    const viewerClubIds = Array.from(
+      new Set([
+        ...viewerMemberships.map((m) => m.clubId),
+        ...viewerGuardians.map((g) => g.childMember.clubId),
+      ])
+    );
+
+    if (viewerClubIds.length === 0) return false;
+
+    const [sharedMember, sharedGuardian] = await Promise.all([
+      prisma.teamMember.findFirst({
+        where: {
+          userId: targetUserId,
+          clubId: { in: viewerClubIds },
+        },
+        select: { id: true },
+      }),
+      prisma.guardianLink.findFirst({
+        where: {
+          guardianUserId: targetUserId,
+          childMember: { clubId: { in: viewerClubIds } },
+        },
+        select: { id: true },
+      }),
+    ]);
+
+    return Boolean(sharedMember || sharedGuardian);
   }
 }

@@ -23,6 +23,8 @@ const STORAGE_KEY = "throwoff_active_team_id";
 export interface MobileRsvpTarget {
   memberId: string;
   label: string;
+  avatarUrl?: string | null;
+  avatarName?: string | null;
   isOwn: boolean;
 }
 
@@ -75,6 +77,8 @@ export function ActiveTeamProvider({ children }: { children: React.ReactNode }) 
       targets.push({
         memberId: activeMembership.memberId,
         label: "Ich",
+        avatarUrl: meQuery.data.user.image ?? null,
+        avatarName: meQuery.data.user.name,
         isOwn: true,
       });
     }
@@ -84,6 +88,8 @@ export function ActiveTeamProvider({ children }: { children: React.ReactNode }) 
       targets.push({
         memberId: g.childMemberId,
         label: `${g.childFirstName} ${g.childLastName}`,
+        avatarUrl: g.childAvatarUrl ?? null,
+        avatarName: `${g.childFirstName} ${g.childLastName}`,
         isOwn: false,
       });
     }

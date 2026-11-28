@@ -27,6 +27,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SelectNative } from "@/components/ui/select-native";
+import { UserAvatar } from "@/components/ui/user-avatar";
 import {
   DECLINE_REASON_CATEGORY_LABELS,
   formatMatchScore,
@@ -487,9 +488,22 @@ export function EventDetailDialog({
                       {players
                         .filter((p) => md.nominatedMemberIds.includes(p.id))
                         .map((p) => (
-                          <Badge key={p.id} variant="secondary">
-                            {p.jerseyNumber ? `#${p.jerseyNumber} ` : ""}
-                            {p.firstName} {p.lastName}
+                          <Badge
+                            key={p.id}
+                            variant="secondary"
+                            className="gap-1.5 pl-1"
+                          >
+                            <UserAvatar
+                              src={p.avatarUrl}
+                              firstName={p.firstName}
+                              lastName={p.lastName}
+                              size="2xs"
+                              decorative
+                            />
+                            <span>
+                              {p.jerseyNumber ? `#${p.jerseyNumber} ` : ""}
+                              {p.firstName} {p.lastName}
+                            </span>
                           </Badge>
                         ))}
                       {md.nominatedMemberIds.length === 0 && (
@@ -582,15 +596,24 @@ export function EventDetailDialog({
                             key={p.id}
                             type="button"
                             onClick={() => toggleNomination(p.id)}
-                            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
+                            className={`inline-flex items-center gap-1.5 rounded-lg border pl-1.5 pr-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
                               selected
                                 ? "border-primary bg-primary text-primary-foreground"
                                 : "border-border bg-card text-foreground hover:bg-muted"
                             }`}
                           >
-                            {selected && <Check className="h-3 w-3" />}
-                            {p.jerseyNumber ? `#${p.jerseyNumber} ` : ""}
-                            {p.firstName} {p.lastName}
+                            <UserAvatar
+                              src={p.avatarUrl}
+                              firstName={p.firstName}
+                              lastName={p.lastName}
+                              size="2xs"
+                              decorative
+                            />
+                            {selected && <Check className="h-3 w-3 shrink-0" />}
+                            <span>
+                              {p.jerseyNumber ? `#${p.jerseyNumber} ` : ""}
+                              {p.firstName} {p.lastName}
+                            </span>
                           </button>
                         );
                       })}
@@ -701,11 +724,20 @@ export function EventDetailDialog({
                     className="flex flex-col gap-1 rounded-lg border border-border p-2.5 text-sm"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-medium">
-                        {att.memberJerseyNumber
-                          ? `#${att.memberJerseyNumber} `
-                          : ""}
-                        {att.memberFirstName} {att.memberLastName}
+                      <span className="flex items-center gap-2 min-w-0 font-medium">
+                        <UserAvatar
+                          src={att.memberAvatarUrl}
+                          firstName={att.memberFirstName}
+                          lastName={att.memberLastName}
+                          size="xs"
+                          decorative
+                        />
+                        <span className="truncate">
+                          {att.memberJerseyNumber
+                            ? `#${att.memberJerseyNumber} `
+                            : ""}
+                          {att.memberFirstName} {att.memberLastName}
+                        </span>
                       </span>
                       <Badge
                         variant={

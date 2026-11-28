@@ -18,25 +18,41 @@ import type {
 } from "@/domain/schemas/community";
 import { prisma } from "../db/prisma";
 
-function mapAnnouncement(row: {
-  id: string;
-  clubId: string;
-  teamId: string;
-  authorUserId: string;
-  authorName: string;
-  title: string;
-  body: string;
-  audience: AnnouncementAudience;
-  isPinned: boolean;
-  createdAt: Date;
-  updatedAt: Date;
-}): TeamAnnouncementDTO {
+async function loadUserAvatarMap(
+  userIds: string[]
+): Promise<Map<string, string | null>> {
+  const unique = Array.from(new Set(userIds.filter(Boolean)));
+  if (unique.length === 0) return new Map();
+  const users = await prisma.user.findMany({
+    where: { id: { in: unique } },
+    select: { id: true, image: true },
+  });
+  return new Map(users.map((u) => [u.id, u.image ?? null]));
+}
+
+function mapAnnouncement(
+  row: {
+    id: string;
+    clubId: string;
+    teamId: string;
+    authorUserId: string;
+    authorName: string;
+    title: string;
+    body: string;
+    audience: AnnouncementAudience;
+    isPinned: boolean;
+    createdAt: Date;
+    updatedAt: Date;
+  },
+  authorAvatarUrl: string | null
+): TeamAnnouncementDTO {
   return {
     id: row.id,
     clubId: row.clubId,
     teamId: row.teamId,
     authorUserId: row.authorUserId,
     authorName: row.authorName,
+    authorAvatarUrl,
     title: row.title,
     body: row.body,
     audience: row.audience,
@@ -51,6 +67,7 @@ function mapPoll(
     id: string;
     clubId: string;
     teamId: string;
+    createdByUserId: string;
     createdByName: string;
     question: string;
     allowMultiple: boolean;
@@ -63,7 +80,8 @@ function mapPoll(
       votes: Array<{ userId: string }>;
     }>;
   },
-  viewerUserId: string
+  viewerUserId: string,
+  createdByAvatarUrl: string | null
 ): TeamPollDTO {
   const options = row.options
     .slice()
@@ -81,6 +99,7 @@ function mapPoll(
     clubId: row.clubId,
     teamId: row.teamId,
     createdByName: row.createdByName,
+    createdByAvatarUrl,
     question: row.question,
     allowMultiple: row.allowMultiple,
     isClosed: row.isClosed,
@@ -102,12 +121,17 @@ export class PrismaCommunityRepository implements CommunityRepository {
       },
       orderBy: [{ isPinned: "desc" }, { createdAt: "desc" }],
     });
-    return rows.map(mapAnnouncement);
+    const avatarMap = await loadUserAvatarMap(rows.map((r) => r.authorUserId));
+    return rows.map((r) =>
+      mapAnnouncement(r, avatarMap.get(r.authorUserId) ?? null)
+    );
   }
 
   async findAnnouncementById(id: string): Promise<TeamAnnouncementDTO | null> {
     const row = await prisma.teamAnnouncement.findUnique({ where: { id } });
-    return row ? mapAnnouncement(row) : null;
+    if (!row) return null;
+    const avatarMap = await loadUserAvatarMap([row.authorUserId]);
+    return mapAnnouncement(row, avatarMap.get(row.authorUserId) ?? null);
   }
 
   async createAnnouncement(
@@ -129,7 +153,8 @@ export class PrismaCommunityRepository implements CommunityRepository {
         isPinned: input.isPinned,
       },
     });
-    return mapAnnouncement(row);
+    const avatarMap = await loadUserAvatarMap([row.authorUserId]);
+    return mapAnnouncement(row, avatarMap.get(row.authorUserId) ?? null);
   }
 
   async updateAnnouncement(
@@ -145,7 +170,8 @@ export class PrismaCommunityRepository implements CommunityRepository {
         ...(input.isPinned !== undefined ? { isPinned: input.isPinned } : {}),
       },
     });
-    return mapAnnouncement(row);
+    const avatarMap = await loadUserAvatarMap([row.authorUserId]);
+    return mapAnnouncement(row, avatarMap.get(row.authorUserId) ?? null);
   }
 
   async deleteAnnouncement(id: string): Promise<void> {
@@ -166,7 +192,12 @@ export class PrismaCommunityRepository implements CommunityRepository {
       },
       orderBy: { createdAt: "desc" },
     });
-    return rows.map((r) => mapPoll(r, viewerUserId));
+    const avatarMap = await loadUserAvatarMap(
+      rows.map((r) => r.createdByUserId)
+    );
+    return rows.map((r) =>
+      mapPoll(r, viewerUserId, avatarMap.get(r.createdByUserId) ?? null)
+    );
   }
 
   async findPollById(
@@ -182,7 +213,9 @@ export class PrismaCommunityRepository implements CommunityRepository {
         },
       },
     });
-    return row ? mapPoll(row, viewerUserId) : null;
+    if (!row) return null;
+    const avatarMap = await loadUserAvatarMap([row.createdByUserId]);
+    return mapPoll(row, viewerUserId, avatarMap.get(row.createdByUserId) ?? null);
   }
 
   async createPoll(
@@ -214,7 +247,12 @@ export class PrismaCommunityRepository implements CommunityRepository {
         },
       },
     });
-    return mapPoll(row, createdByUserId);
+    const avatarMap = await loadUserAvatarMap([row.createdByUserId]);
+    return mapPoll(
+      row,
+      createdByUserId,
+      avatarMap.get(row.createdByUserId) ?? null
+    );
   }
 
   async toggleVote(
@@ -255,12 +293,26 @@ export class PrismaCommunityRepository implements CommunityRepository {
   }
 }
 
+const CASH_ENTRY_MEMBER_INCLUDE = {
+  member: {
+    select: {
+      firstName: true,
+      lastName: true,
+      user: { select: { image: true } },
+    },
+  },
+} as const;
+
 function mapCashEntry(row: {
   id: string;
   clubId: string;
   teamId: string;
   memberId: string | null;
-  member: { firstName: string; lastName: string } | null;
+  member: {
+    firstName: string;
+    lastName: string;
+    user: { image: string | null } | null;
+  } | null;
   type: CashEntryType;
   status: CashEntryStatus;
   title: string;
@@ -277,6 +329,7 @@ function mapCashEntry(row: {
     memberName: row.member
       ? `${row.member.firstName} ${row.member.lastName}`
       : null,
+    memberAvatarUrl: row.member?.user?.image ?? null,
     type: row.type,
     status: row.status,
     title: row.title,
@@ -291,9 +344,7 @@ export class PrismaCashboxRepository implements CashboxRepository {
   async listEntriesByTeam(teamId: string): Promise<TeamCashEntryDTO[]> {
     const rows = await prisma.teamCashEntry.findMany({
       where: { teamId },
-      include: {
-        member: { select: { firstName: true, lastName: true } },
-      },
+      include: CASH_ENTRY_MEMBER_INCLUDE,
       orderBy: [{ status: "asc" }, { createdAt: "desc" }],
     });
     return rows.map(mapCashEntry);
@@ -302,9 +353,7 @@ export class PrismaCashboxRepository implements CashboxRepository {
   async findEntryById(id: string): Promise<TeamCashEntryDTO | null> {
     const row = await prisma.teamCashEntry.findUnique({
       where: { id },
-      include: {
-        member: { select: { firstName: true, lastName: true } },
-      },
+      include: CASH_ENTRY_MEMBER_INCLUDE,
     });
     return row ? mapCashEntry(row) : null;
   }
@@ -328,9 +377,7 @@ export class PrismaCashboxRepository implements CashboxRepository {
         createdByUserId,
         paidAt: input.status === "PAID" ? new Date() : null,
       },
-      include: {
-        member: { select: { firstName: true, lastName: true } },
-      },
+      include: CASH_ENTRY_MEMBER_INCLUDE,
     });
     return mapCashEntry(row);
   }
@@ -345,9 +392,7 @@ export class PrismaCashboxRepository implements CashboxRepository {
         status,
         paidAt: status === "PAID" ? new Date() : null,
       },
-      include: {
-        member: { select: { firstName: true, lastName: true } },
-      },
+      include: CASH_ENTRY_MEMBER_INCLUDE,
     });
     return mapCashEntry(row);
   }

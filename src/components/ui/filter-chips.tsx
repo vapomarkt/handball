@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 export interface FilterChipOption<T extends string> {
   value: T;
   label: string;
+  leading?: React.ReactNode;
 }
 
 export interface FilterChipsProps<T extends string> {
@@ -45,13 +46,15 @@ export function FilterChips<T extends string>({
             aria-pressed={active}
             onClick={() => onChange(opt.value)}
             className={cn(
-              "inline-flex min-h-9 shrink-0 items-center rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap",
+              "inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border py-1.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap",
+              opt.leading ? "pl-1.5 pr-3.5" : "px-3.5",
               active
                 ? "border-foreground/20 bg-foreground text-background"
                 : "border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground"
             )}
           >
-            {opt.label}
+            {opt.leading}
+            <span>{opt.label}</span>
           </button>
         );
       })}

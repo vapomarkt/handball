@@ -18,7 +18,6 @@ import {
   Plus,
   Settings,
   Sun,
-  UserCircle2,
   Users,
   Waypoints,
 } from "lucide-react";
@@ -28,6 +27,7 @@ import { AppTour } from "@/components/onboarding/app-tour";
 import { useAppContext } from "@/components/providers/app-context";
 import { CreateTeamDialog } from "@/components/team/create-team-dialog";
 import { Button } from "@/components/ui/button";
+import { UserAvatar } from "@/components/ui/user-avatar";
 import {
   Dialog,
   DialogContent,
@@ -302,7 +302,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 )}
                 title="Profil & Sicherheit"
               >
-                <UserCircle2 className="h-6 w-6 shrink-0 text-primary" />
+                <UserAvatar
+                  src={me.user.image}
+                  name={me.user.name}
+                  email={me.user.email}
+                  size="sm"
+                  decorative
+                />
                 <div className="min-w-0">
                   <p className="truncate text-sm font-semibold text-foreground">
                     {me.user.name}
@@ -422,13 +428,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           data-tour-id="nav-profil"
           aria-label="Mein Profil"
           className={cn(
-            "inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-colors",
+            "inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-all",
             pathname === "/profil"
-              ? "bg-primary/12 text-primary"
-              : "text-muted-foreground hover:bg-muted hover:text-foreground"
+              ? "ring-2 ring-primary ring-offset-2 ring-offset-card"
+              : "hover:opacity-90"
           )}
         >
-          <UserCircle2 className="h-5 w-5" />
+          <UserAvatar
+            src={me?.user.image}
+            name={me?.user.name}
+            email={me?.user.email}
+            size="sm"
+            decorative
+          />
         </Link>
       </header>
 
@@ -549,7 +561,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   : "hover:bg-muted text-foreground"
               )}
             >
-              <UserCircle2 className="h-4 w-4 shrink-0 text-muted-foreground" />
+              <UserAvatar
+                src={me?.user.image}
+                name={me?.user.name}
+                email={me?.user.email}
+                size="xs"
+                decorative
+              />
               <span>Profil &amp; Sicherheit</span>
             </Link>
 

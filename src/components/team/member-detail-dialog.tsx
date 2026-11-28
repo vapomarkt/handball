@@ -18,6 +18,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { UserAvatar } from "@/components/ui/user-avatar";
 import {
   AVAILABILITY_STATUS_LABELS,
   formatMemberRoles,
@@ -78,10 +79,14 @@ export function MemberDetailDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
-          <div className="flex items-center gap-3">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-secondary text-secondary-foreground font-mono text-base font-bold">
-              {member.jerseyNumber !== null ? `#${member.jerseyNumber}` : "–"}
-            </div>
+          <div className="flex items-center gap-3.5">
+            <UserAvatar
+              src={member.avatarUrl}
+              firstName={member.firstName}
+              lastName={member.lastName}
+              jerseyNumber={member.jerseyNumber}
+              size="lg"
+            />
             <div className="min-w-0">
               <DialogTitle>
                 {member.firstName} {member.lastName}

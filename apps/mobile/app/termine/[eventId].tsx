@@ -20,6 +20,7 @@ import {
   Muted,
   Screen,
   Title,
+  UserAvatar,
   formatDateTime,
 } from "../../src/components/ui";
 import { useActiveTeam } from "../../src/lib/active-team";
@@ -178,9 +179,19 @@ export default function EventDetailScreen() {
             Rückmeldungen ✓ {event.summary.accepted} · ? {event.summary.maybe} · ✗ {event.summary.declined}
           </Title>
           {event.attendances.map((a) => (
-            <Muted key={a.id}>
-              {a.memberFirstName} {a.memberLastName}: {a.status}
-            </Muted>
+            <View key={a.id} style={styles.personRow}>
+              <UserAvatar
+                src={a.memberAvatarUrl}
+                firstName={a.memberFirstName}
+                lastName={a.memberLastName}
+                size="xs"
+              />
+              <View style={styles.flex}>
+                <Muted>
+                  {a.memberFirstName} {a.memberLastName}: {a.status}
+                </Muted>
+              </View>
+            </View>
           ))}
         </Card>
 
@@ -188,15 +199,42 @@ export default function EventDetailScreen() {
           <Title>Fahrgemeinschaften</Title>
           {(carpools.data?.carpools ?? []).map((c) => (
             <View key={c.id} style={styles.carpool}>
-              <Body>
-                {c.driverFirstName} {c.driverLastName} · ab {c.departureLocation}
-              </Body>
-              <Muted>
-                {c.departureTime
-                  ? `${formatDepartureTime(c.departureTime)} · `
-                  : ""}
-                {c.availableSeats}/{c.totalSeats} Plätze frei
-              </Muted>
+              <View style={styles.personRow}>
+                <UserAvatar
+                  src={c.driverAvatarUrl}
+                  firstName={c.driverFirstName}
+                  lastName={c.driverLastName}
+                  size="sm"
+                />
+                <View style={styles.flex}>
+                  <Body>
+                    {c.driverFirstName} {c.driverLastName} · ab {c.departureLocation}
+                  </Body>
+                  <Muted>
+                    {c.departureTime
+                      ? `${formatDepartureTime(c.departureTime)} · `
+                      : ""}
+                    {c.availableSeats}/{c.totalSeats} Plätze frei
+                  </Muted>
+                </View>
+              </View>
+              {c.bookings.length > 0 ? (
+                <View style={styles.passengerRow}>
+                  {c.bookings.map((b) => (
+                    <View key={b.id} style={styles.passengerChip}>
+                      <UserAvatar
+                        src={b.passengerAvatarUrl}
+                        firstName={b.passengerFirstName}
+                        lastName={b.passengerLastName}
+                        size="2xs"
+                      />
+                      <Text style={styles.passengerText}>
+                        {b.passengerFirstName} {b.passengerLastName}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              ) : null}
             </View>
           ))}
           {carpools.data?.carpools.length === 0 ? <Muted>Noch keine Fahrgemeinschaften.</Muted> : null}
@@ -210,6 +248,32 @@ const styles = StyleSheet.create({
   content: { padding: spacing(4), gap: spacing(4) },
   rsvpRow: { flexDirection: "row", gap: spacing(2) },
   flex: { flex: 1 },
+  personRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing(2),
+  },
+  passengerRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: spacing(1.5),
+    paddingLeft: spacing(10),
+  },
+  passengerChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing(1.5),
+    backgroundColor: colors.surfaceAlt,
+    borderRadius: radius.lg,
+    paddingLeft: spacing(1),
+    paddingRight: spacing(2.5),
+    paddingVertical: spacing(0.75),
+  },
+  passengerText: {
+    color: colors.textMuted,
+    fontSize: 12,
+    fontWeight: "600",
+  },
   input: {
     backgroundColor: colors.surfaceAlt,
     borderRadius: radius.sm,
@@ -217,7 +281,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing(3),
     minHeight: 44,
   },
-  carpool: { gap: spacing(0.5) },
+  carpool: { gap: spacing(1.5) },
   discrepancyBox: {
     borderRadius: radius.sm,
     borderWidth: 1,

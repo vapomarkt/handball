@@ -108,9 +108,11 @@ export interface GuardianLinkDTO {
   guardianUserId: string;
   guardianName: string;
   guardianEmail: string;
+  guardianAvatarUrl?: string | null;
   childMemberId: string;
   childFirstName: string;
   childLastName: string;
+  childAvatarUrl?: string | null;
   teamId: string;
   teamName: string;
   relationship: string;

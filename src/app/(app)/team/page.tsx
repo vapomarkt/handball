@@ -47,6 +47,7 @@ import { Input } from "@/components/ui/input";
 import { PageHeader } from "@/components/ui/page-header";
 import { SelectNative } from "@/components/ui/select-native";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { UserAvatar } from "@/components/ui/user-avatar";
 import { cn } from "@/lib/utils";
 import {
   AVAILABILITY_STATUS_LABELS,
@@ -582,11 +583,14 @@ export default function TeamRosterPage() {
                     <CardContent className="p-3.5 sm:p-4">
                       <div className="flex items-center justify-between gap-3">
                         <div className="flex items-center gap-3 min-w-0">
-                          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-secondary text-secondary-foreground font-mono text-sm font-bold">
-                            {member.jerseyNumber !== null
-                              ? `#${member.jerseyNumber}`
-                              : "–"}
-                          </div>
+                          <UserAvatar
+                            src={member.avatarUrl}
+                            firstName={member.firstName}
+                            lastName={member.lastName}
+                            jerseyNumber={member.jerseyNumber}
+                            size="lg"
+                            decorative
+                          />
 
                           <div className="min-w-0 space-y-0.5">
                             <div className="flex flex-wrap items-center gap-1.5">
@@ -740,14 +744,34 @@ export default function TeamRosterPage() {
                     key={g.id}
                     className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-3 text-sm"
                   >
-                    <div className="min-w-0">
-                      <span className="font-semibold">{g.guardianName}</span>{" "}
-                      <span className="text-xs text-muted-foreground">
-                        ({g.guardianEmail})
-                      </span>{" "}
-                      →{" "}
-                      <span className="font-semibold text-primary">
-                        {g.childFirstName} {g.childLastName}
+                    <div className="flex flex-wrap items-center gap-2 min-w-0">
+                      <span className="inline-flex items-center gap-1.5 min-w-0">
+                        <UserAvatar
+                          src={g.guardianAvatarUrl}
+                          name={g.guardianName}
+                          email={g.guardianEmail}
+                          size="xs"
+                          decorative
+                        />
+                        <span className="font-semibold">{g.guardianName}</span>
+                        <span className="text-xs text-muted-foreground">
+                          ({g.guardianEmail})
+                        </span>
+                      </span>
+                      <span className="text-muted-foreground" aria-hidden="true">
+                        →
+                      </span>
+                      <span className="inline-flex items-center gap-1.5 min-w-0">
+                        <UserAvatar
+                          src={g.childAvatarUrl}
+                          firstName={g.childFirstName}
+                          lastName={g.childLastName}
+                          size="xs"
+                          decorative
+                        />
+                        <span className="font-semibold text-primary">
+                          {g.childFirstName} {g.childLastName}
+                        </span>
                       </span>
                     </div>
                     <Badge variant="secondary">{g.relationship}</Badge>

@@ -156,6 +156,7 @@ export async function GET(request: Request) {
         id: viewer.userId,
         email: viewer.email,
         name: viewer.name,
+        image: viewer.image ?? null,
       },
       onboardingState: toOnboardingStateDTO(onboardingRow),
       authMethods: {

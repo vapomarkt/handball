@@ -79,9 +79,12 @@ export class ThrowOffApiClient {
       ? await this.getAuthHeaders()
       : {};
 
+    const isFormData =
+      typeof FormData !== "undefined" && init.body instanceof FormData;
+
     const headers: Record<string, string> = {
       Accept: "application/json",
-      ...(init.body ? { "Content-Type": "application/json" } : {}),
+      ...(init.body && !isFormData ? { "Content-Type": "application/json" } : {}),
       ...(this.appVersion ? { "X-App-Version": this.appVersion } : {}),
       ...authHeaders,
       ...(init.headers as Record<string, string> | undefined),
@@ -342,6 +345,21 @@ export class ThrowOffApiClient {
         body: JSON.stringify(input),
       }
     );
+  }
+
+  uploadMyAvatar(
+    formData: FormData
+  ): Promise<{ user: MePayloadDTO["user"] }> {
+    return this.request<{ user: MePayloadDTO["user"] }>("/api/v1/me/avatar", {
+      method: "POST",
+      body: formData,
+    });
+  }
+
+  deleteMyAvatar(): Promise<{ user: MePayloadDTO["user"] }> {
+    return this.request<{ user: MePayloadDTO["user"] }>("/api/v1/me/avatar", {
+      method: "DELETE",
+    });
   }
 
   listTeamBuffets(teamId: string): Promise<TeamBuffetsOverviewDTO> {

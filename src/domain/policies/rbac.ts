@@ -14,6 +14,7 @@ export interface ViewerContext {
   userId: string;
   email: string;
   name: string;
+  image?: string | null;
   memberships: ViewerMembership[];
   /** TeamMember-IDs der Kinder, für die dieser User per GuardianLink berechtigt ist */
   linkedChildMemberIds: string[];

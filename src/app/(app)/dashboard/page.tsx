@@ -48,6 +48,7 @@ import {
 } from "@/components/ui/card";
 import { CardListSkeleton, EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
+import { UserAvatar } from "@/components/ui/user-avatar";
 import { formatGermanDateTime, formatGermanTime } from "@/domain/date-time";
 import type { CarpoolDTO } from "@/domain/schemas/carpool";
 import type {
@@ -295,6 +296,8 @@ export default function DashboardPage() {
       targets.push({
         memberId: own.memberId,
         label: "Ich",
+        avatarUrl: me.user.image ?? null,
+        avatarName: me.user.name,
         isOwn: true,
       });
     }
@@ -304,6 +307,7 @@ export default function DashboardPage() {
       targets.push({
         memberId: g.childMemberId,
         label: `${g.childFirstName} ${g.childLastName}`,
+        avatarUrl: g.childAvatarUrl ?? null,
         isOwn: false,
       });
     }
@@ -615,12 +619,23 @@ export default function DashboardPage() {
         }
         title={activeTeam.teamName}
         subtitle={
-          <>
-            {activeTeam.clubName} ·{" "}
-            <span className="font-medium text-foreground">{me.user.name}</span>{" "}
-            ({formatMemberRoles(activeTeam.roles)})
-            {activeTeam.leagueName ? ` · ${activeTeam.leagueName}` : ""}
-          </>
+          <span className="inline-flex flex-wrap items-center gap-x-1 gap-y-0.5">
+            <span>{activeTeam.clubName} ·</span>
+            <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+              <UserAvatar
+                src={me.user.image}
+                name={me.user.name}
+                email={me.user.email}
+                size="2xs"
+                decorative
+              />
+              <span>{me.user.name}</span>
+            </span>
+            <span>
+              ({formatMemberRoles(activeTeam.roles)})
+              {activeTeam.leagueName ? ` · ${activeTeam.leagueName}` : ""}
+            </span>
+          </span>
         }
         actions={
           roleProfile.isStaff ? (
@@ -639,6 +654,7 @@ export default function DashboardPage() {
         <PlayerAvailabilitySwitcher
           teamId={activeTeam.teamId}
           membership={myMembership}
+          avatarUrl={me.user.image}
           onStatusSaved={refreshMe}
         />
       )}
@@ -865,8 +881,16 @@ export default function DashboardPage() {
                 <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
                   <Car className="h-3.5 w-3.5 text-primary shrink-0" />
                   {carpoolSummary.bookedDriverName ? (
-                    <span className="font-medium text-emerald-700 dark:text-emerald-400">
-                      Mitfahrt gebucht bei {carpoolSummary.bookedDriverName}
+                    <span className="inline-flex items-center gap-1.5 font-medium text-emerald-700 dark:text-emerald-400">
+                      <UserAvatar
+                        src={carpoolSummary.bookedDriverAvatarUrl}
+                        name={carpoolSummary.bookedDriverName}
+                        size="2xs"
+                        decorative
+                      />
+                      <span>
+                        Mitfahrt gebucht bei {carpoolSummary.bookedDriverName}
+                      </span>
                     </span>
                   ) : carpoolSummary.isOwnDriver ? (
                     <span className="font-medium text-emerald-700 dark:text-emerald-400">
@@ -917,6 +941,7 @@ export default function DashboardPage() {
                         eventId={nextEvent.id}
                         memberId={t.memberId}
                         memberLabel={t.isOwn ? undefined : t.label}
+                        memberAvatarUrl={t.avatarUrl}
                         currentStatus={status}
                         requireDeclineReason={nextEvent.requireDeclineReason}
                         rsvpDeadlineAt={nextEvent.rsvpDeadlineAt}
@@ -1035,6 +1060,7 @@ export default function DashboardPage() {
         <PlayerAvailabilitySwitcher
           teamId={activeTeam.teamId}
           membership={myMembership}
+          avatarUrl={me.user.image}
           onStatusSaved={refreshMe}
         />
       )}
@@ -1122,14 +1148,23 @@ export default function DashboardPage() {
                 >
                   <Link
                     href="/team"
-                    className="group min-w-0 flex-1"
+                    className="group flex items-center gap-2.5 min-w-0 flex-1"
                   >
-                    <p className="font-semibold text-sm truncate transition-colors group-hover:text-primary">
-                      {link.childFirstName} {link.childLastName}
-                    </p>
-                    <p className="text-xs text-muted-foreground truncate">
-                      {link.teamName} · {link.relationship}
-                    </p>
+                    <UserAvatar
+                      src={link.childAvatarUrl}
+                      firstName={link.childFirstName}
+                      lastName={link.childLastName}
+                      size="sm"
+                      decorative
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="font-semibold text-sm truncate transition-colors group-hover:text-primary">
+                        {link.childFirstName} {link.childLastName}
+                      </p>
+                      <p className="text-xs text-muted-foreground truncate">
+                        {link.teamName} · {link.relationship}
+                      </p>
+                    </div>
                   </Link>
                   {isOtherTeam ? (
                     <Button

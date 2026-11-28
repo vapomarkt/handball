@@ -20,6 +20,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { UserAvatar } from "@/components/ui/user-avatar";
 import { formatGermanDate, formatGermanDateTime } from "@/domain/date-time";
 import type { LeagueSyncChangeLogDTO } from "@/domain/schemas/league";
 import type {
@@ -184,9 +185,18 @@ export function StaffReadinessCard({
                   <Badge
                     key={p.memberId}
                     variant={p.status === "INJURED" ? "injured" : "unavailable"}
+                    className="gap-1.5 pl-1"
                   >
-                    {p.jerseyNumber ? `#${p.jerseyNumber} ` : ""}
-                    {p.name}
+                    <UserAvatar
+                      src={p.avatarUrl}
+                      name={p.name}
+                      size="2xs"
+                      decorative
+                    />
+                    <span>
+                      {p.jerseyNumber ? `#${p.jerseyNumber} ` : ""}
+                      {p.name}
+                    </span>
                   </Badge>
                 ))}
                 {unavailablePlayers.length > 8 && (

@@ -563,6 +563,7 @@ export class EventService {
 
       return {
         memberId: player.id,
+        avatarUrl: player.avatarUrl ?? null,
         firstName: player.firstName,
         lastName: player.lastName,
         jerseyNumber: player.jerseyNumber,

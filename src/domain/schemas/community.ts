@@ -43,6 +43,7 @@ export interface TeamAnnouncementDTO {
   teamId: string;
   authorUserId: string;
   authorName: string;
+  authorAvatarUrl?: string | null;
   title: string;
   body: string;
   audience: AnnouncementAudience;
@@ -79,6 +80,7 @@ export interface TeamPollDTO {
   clubId: string;
   teamId: string;
   createdByName: string;
+  createdByAvatarUrl?: string | null;
   question: string;
   allowMultiple: boolean;
   isClosed: boolean;
@@ -148,6 +150,7 @@ export interface TeamCashEntryDTO {
   teamId: string;
   memberId: string | null;
   memberName: string | null;
+  memberAvatarUrl?: string | null;
   type: CashEntryType;
   status: CashEntryStatus;
   title: string;

@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/card";
 import { FilterChips } from "@/components/ui/filter-chips";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { UserAvatar } from "@/components/ui/user-avatar";
 import { formatGermanDateTime, formatGermanTime } from "@/domain/date-time";
 import type {
   EventAttendanceResponseDTO,
@@ -38,6 +39,8 @@ import {
 export interface DashboardRsvpTarget {
   memberId: string;
   label: string;
+  avatarUrl?: string | null;
+  avatarName?: string | null;
   isOwn: boolean;
 }
 
@@ -162,6 +165,14 @@ export function QuickRsvpList({
             options={rsvpTargets.map((t) => ({
               value: t.memberId,
               label: t.label,
+              leading: (
+                <UserAvatar
+                  src={t.avatarUrl}
+                  name={t.avatarName ?? t.label}
+                  size="2xs"
+                  decorative
+                />
+              ),
             }))}
           />
         )}

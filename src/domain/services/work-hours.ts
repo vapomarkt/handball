@@ -6,6 +6,7 @@ import {
 
 export interface WorkHoursMemberInput {
   id: string;
+  avatarUrl?: string | null;
   firstName: string;
   lastName: string;
   role: string;
@@ -83,6 +84,7 @@ export function computeTeamWorkHoursSummary(
 
     return {
       memberId: m.id,
+      avatarUrl: m.avatarUrl ?? null,
       firstName: m.firstName,
       lastName: m.lastName,
       role: m.role,

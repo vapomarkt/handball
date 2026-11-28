@@ -20,6 +20,7 @@ import {
   isPasskeySupported,
 } from "@/components/auth/passkey-setup-card";
 import { QuickProfileForm } from "@/components/onboarding/quick-profile-form";
+import { AvatarUploadSection } from "@/components/profile/avatar-upload-section";
 import { useAppContext } from "@/components/providers/app-context";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -34,6 +35,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PageHeader } from "@/components/ui/page-header";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { UserAvatar } from "@/components/ui/user-avatar";
 import { formatGermanDate } from "@/domain/date-time";
 import {
   formatMemberRoles,
@@ -310,9 +312,14 @@ export default function ProfilePage() {
     <div className="space-y-5 max-w-3xl">
       <PageHeader
         leading={
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary/12 text-primary">
-            <UserCircle2 className="h-6 w-6" />
-          </div>
+          <UserAvatar
+            src={me.user.image}
+            firstName={fallbackFirst}
+            lastName={fallbackLast}
+            name={me.user.name}
+            email={me.user.email}
+            size="lg"
+          />
         }
         title="Mein Profil & Sicherheit"
         subtitle={
@@ -369,6 +376,18 @@ export default function ProfilePage() {
             </div>
           )}
 
+          <AvatarUploadSection
+            imageUrl={me.user.image}
+            firstName={fallbackFirst}
+            lastName={fallbackLast}
+            name={me.user.name}
+            email={me.user.email}
+            onUpdated={async (notice) => {
+              setProfileNotice(notice);
+              await refreshMe();
+            }}
+          />
+
           <QuickProfileForm
             key={`${activeTeam.teamId}-${myMembership?.memberId ?? "none"}`}
             initial={{
@@ -416,16 +435,23 @@ export default function ProfilePage() {
                 className="rounded-xl border border-border p-3.5 space-y-2.5"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <p className="text-sm font-bold text-foreground">
-                      {child.childJerseyNumber
-                        ? `#${child.childJerseyNumber} `
-                        : ""}
-                      {child.childFirstName} {child.childLastName}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      {child.teamName} · {child.relationship}
-                    </p>
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <UserAvatar
+                      src={child.childAvatarUrl}
+                      firstName={child.childFirstName}
+                      lastName={child.childLastName}
+                      jerseyNumber={child.childJerseyNumber}
+                      size="sm"
+                      decorative
+                    />
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-foreground truncate">
+                        {child.childFirstName} {child.childLastName}
+                      </p>
+                      <p className="text-xs text-muted-foreground truncate">
+                        {child.teamName} · {child.relationship}
+                      </p>
+                    </div>
                   </div>
                 </div>
                 <div className="flex flex-col sm:flex-row gap-2">

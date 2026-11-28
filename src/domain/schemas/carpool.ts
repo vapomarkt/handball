@@ -28,6 +28,7 @@ export interface CarpoolBookingDTO {
   passengerMemberId: string;
   passengerFirstName: string;
   passengerLastName: string;
+  passengerAvatarUrl?: string | null;
   bookedByUserId: string;
   createdAt: string;
 }
@@ -39,6 +40,7 @@ export interface CarpoolDTO {
   driverFirstName: string;
   driverLastName: string;
   driverUserId: string | null;
+  driverAvatarUrl?: string | null;
   departureLocation: string;
   departureTime: string | null;
   totalSeats: number;

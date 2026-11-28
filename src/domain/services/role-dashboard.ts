@@ -154,6 +154,7 @@ export function getStaffUpcomingReadiness(
 export interface UnavailablePlayerItem {
   memberId: string;
   name: string;
+  avatarUrl?: string | null;
   jerseyNumber: number | null;
   status: "INJURED" | "UNAVAILABLE";
 }
@@ -174,6 +175,7 @@ export function getUnavailableRosterPlayers(
     .map((m) => ({
       memberId: m.id,
       name: `${m.firstName} ${m.lastName}`.trim(),
+      avatarUrl: m.avatarUrl ?? null,
       jerseyNumber: m.jerseyNumber,
       status: m.availabilityStatus as "INJURED" | "UNAVAILABLE",
     }))
@@ -279,6 +281,7 @@ export interface EventCarpoolSummary {
   totalCarpools: number;
   totalAvailableSeats: number;
   bookedDriverName: string | null;
+  bookedDriverAvatarUrl?: string | null;
   isOwnDriver: boolean;
 }
 
@@ -293,6 +296,7 @@ export function summarizeEventCarpools(
   const memberSet = new Set(relevantMemberIds);
   let totalAvailableSeats = 0;
   let bookedDriverName: string | null = null;
+  let bookedDriverAvatarUrl: string | null = null;
   let isOwnDriver = false;
 
   for (const c of carpools) {
@@ -312,6 +316,7 @@ export function summarizeEventCarpools(
       )
     ) {
       bookedDriverName = `${c.driverFirstName} ${c.driverLastName}`.trim();
+      bookedDriverAvatarUrl = c.driverAvatarUrl ?? null;
     }
   }
 
@@ -319,6 +324,7 @@ export function summarizeEventCarpools(
     totalCarpools: carpools.length,
     totalAvailableSeats,
     bookedDriverName,
+    bookedDriverAvatarUrl,
     isOwnDriver,
   };
 }

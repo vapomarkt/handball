@@ -49,6 +49,7 @@ import {
 import { CardListSkeleton, EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { UserAvatar } from "@/components/ui/user-avatar";
 import { formatGermanDateTime } from "@/domain/date-time";
 import type {
   BuffetTemplateDTO,
@@ -569,6 +570,13 @@ function DienstePageContent() {
                               >
                                 <div className="space-y-0.5 min-w-0">
                                   <div className="flex flex-wrap items-center gap-2">
+                                    <UserAvatar
+                                      src={a.assignedMemberAvatarUrl}
+                                      firstName={a.assignedMemberFirstName}
+                                      lastName={a.assignedMemberLastName}
+                                      size="xs"
+                                      decorative
+                                    />
                                     <span className="font-semibold text-sm">
                                       {a.assignedMemberFirstName}{" "}
                                       {a.assignedMemberLastName}
@@ -894,8 +902,17 @@ function DienstePageContent() {
                 className="space-y-1.5 rounded-lg border border-border p-3"
               >
                 <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-sm">
-                  <span className="font-semibold break-words">
-                    {m.firstName} {m.lastName}
+                  <span className="flex items-center gap-2 min-w-0 font-semibold break-words">
+                    <UserAvatar
+                      src={m.avatarUrl}
+                      firstName={m.firstName}
+                      lastName={m.lastName}
+                      size="sm"
+                      decorative
+                    />
+                    <span className="truncate">
+                      {m.firstName} {m.lastName}
+                    </span>
                   </span>
                   <span className="font-mono font-bold text-primary shrink-0">
                     {m.completedHours} / {m.targetHours} Std. (

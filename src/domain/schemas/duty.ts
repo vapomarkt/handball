@@ -124,6 +124,7 @@ export interface WorkDutyAssignmentDTO {
   assignedMemberFirstName: string | null;
   assignedMemberLastName: string | null;
   assignedMemberUserId: string | null;
+  assignedMemberAvatarUrl?: string | null;
   assignedMemberTeamName: string | null;
   status: DutyAssignmentStatus;
   swapNote: string | null;
@@ -157,6 +158,7 @@ export interface WorkDutyDTO {
 
 export interface MemberWorkHoursDTO {
   memberId: string;
+  avatarUrl?: string | null;
   firstName: string;
   lastName: string;
   role: string;

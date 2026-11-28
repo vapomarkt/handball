@@ -42,6 +42,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SelectNative } from "@/components/ui/select-native";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { UserAvatar } from "@/components/ui/user-avatar";
 import { formatGermanDateTime } from "@/domain/date-time";
 import {
   BUFFET_CATEGORY_LABELS,
@@ -896,6 +897,12 @@ export function BuffetSection({
                                       />
                                     </button>
                                   )}
+                                  <UserAvatar
+                                    src={c.contributorAvatarUrl}
+                                    name={c.contributorName}
+                                    size="2xs"
+                                    decorative
+                                  />
                                   <span className="font-medium">
                                     {c.contributorName}
                                   </span>

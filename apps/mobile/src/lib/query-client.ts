@@ -54,6 +54,8 @@ export const queryKeys = {
   events: (teamId: string) => ["teams", teamId, "events"] as const,
   event: (teamId: string, eventId: string) =>
     ["teams", teamId, "events", eventId] as const,
+  eventTraining: (teamId: string, eventId: string) =>
+    ["teams", teamId, "events", eventId, "training"] as const,
   carpools: (teamId: string, eventId: string) =>
     ["teams", teamId, "events", eventId, "carpools"] as const,
   members: (teamId: string) => ["teams", teamId, "members"] as const,

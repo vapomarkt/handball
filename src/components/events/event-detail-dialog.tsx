@@ -40,6 +40,7 @@ import {
 import {
   hasMemberRole,
   isBuffetManagerMember,
+  isCoachingStaffMember,
 } from "@/domain/schemas/handball";
 import {
   JERSEY_CONDITION_LABELS,
@@ -48,6 +49,7 @@ import {
 import type { TeamMemberResponseDTO } from "@/domain/schemas/member";
 import { BuffetSection } from "@/components/buffet/buffet-section";
 import { useAppContext } from "@/components/providers/app-context";
+import { EventTrainingSection } from "@/components/training/event-training-section";
 import { CarpoolSection } from "./carpool-section";
 import {
   EventTypeBadge,
@@ -87,6 +89,7 @@ export function EventDetailDialog({
 }: EventDetailDialogProps) {
   const { activeTeam } = useAppContext();
   const canManageBuffet = isStaff || isBuffetManagerMember(activeTeam);
+  const isCoachingStaff = isCoachingStaffMember(activeTeam);
   const md = event?.matchDetails ?? null;
 
   const [nominated, setNominated] = useState<string[]>(
@@ -681,6 +684,17 @@ export function EventDetailDialog({
                 </form>
               )}
             </div>
+          )}
+
+          {/* Trainingsprogramm & Nachbereitung (für TRAINING-Termine) */}
+          {event.type === "TRAINING" && (
+            <EventTrainingSection
+              teamId={teamId}
+              event={event}
+              roster={roster}
+              isCoachingStaff={isCoachingStaff}
+              onChanged={onUpdated}
+            />
           )}
 
           {/* Heimspiel-Buffet (für Heimspiele, Turniere & Vereinsevents) */}

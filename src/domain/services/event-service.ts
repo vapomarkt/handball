@@ -10,6 +10,7 @@ import {
   canManageEvents,
   canSubmitRsvpForMember,
   canViewTeam,
+  isTeamCoachingStaff,
   isTeamStaff,
   ViewerContext,
 } from "../policies/rbac";
@@ -30,6 +31,26 @@ import {
 } from "../schemas/event";
 import { expandRecurrenceDates } from "./recurrence";
 
+function projectEventTrainingSummary(
+  summary: EventEntity["trainingSummary"],
+  isCoachingStaff: boolean
+): EventDTO["trainingSummary"] {
+  if (!summary) return null;
+  if (isCoachingStaff) return summary;
+  if (!summary.isSharedWithTeam) return null;
+  return {
+    planId: summary.planId,
+    title: summary.title,
+    focus: summary.focus,
+    status: null,
+    isSharedWithTeam: true,
+    totalPlannedMinutes: summary.totalPlannedMinutes,
+    targetDurationMinutes: summary.targetDurationMinutes,
+    teamNotice: summary.teamNotice,
+    notesCount: 0,
+  };
+}
+
 function projectEventDTO(
   viewer: ViewerContext,
   event: EventEntity,
@@ -37,6 +58,11 @@ function projectEventDTO(
 ): EventDTO {
   const attendances = event.attendances.map((a) =>
     projectEventAttendanceDTO(viewer, a)
+  );
+  const coachingStaff = isTeamCoachingStaff(
+    viewer,
+    event.teamId,
+    event.clubId
   );
 
   let accepted = 0;
@@ -73,6 +99,10 @@ function projectEventDTO(
     requireDeclineReason: event.requireDeclineReason,
     isCancelled: event.isCancelled,
     matchDetails: event.matchDetails,
+    trainingSummary: projectEventTrainingSummary(
+      event.trainingSummary ?? null,
+      coachingStaff
+    ),
     attendances,
     summary: {
       accepted,

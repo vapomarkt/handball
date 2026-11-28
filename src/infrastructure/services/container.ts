@@ -183,7 +183,7 @@ export const services = {
   leagueSync: leagueSyncService,
   carpool: new CarpoolService(eventRepo, memberRepo, carpoolRepo),
   duty: new DutyService(teamRepo, memberRepo, dutyRepo, jerseySetRepo),
-  training: new TrainingService(teamRepo, trainingRepo),
+  training: new TrainingService(teamRepo, trainingRepo, eventRepo),
   tactics: new TacticService(teamRepo, tacticRepo),
   scouting: new ScoutingService(
     teamRepo,

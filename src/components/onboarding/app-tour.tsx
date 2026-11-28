@@ -19,6 +19,7 @@ interface HighlightRect {
 function findVisibleTarget(targetId: string): HTMLElement | null {
   if (typeof document === "undefined") return null;
   const searchIds =
+    targetId === "nav-training" ||
     targetId === "nav-taktik" ||
     targetId === "nav-verwaltung" ||
     targetId === "nav-kasse"

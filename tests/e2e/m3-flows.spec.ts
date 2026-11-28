@@ -14,7 +14,7 @@ async function loginAs(
   await page.waitForURL("**/dashboard", { timeout: 15_000 });
 }
 
-test.describe("Meilenstein 3 – Zweistufige Dienste, Arbeitsstunden & Trainingsplaner", () => {
+test.describe("Meilenstein 3 – Zweistufige Dienste, Arbeitsstunden & Modulares Training", () => {
   test("Spieler-Flow: Delegiertes Kampfgericht, Tauschbörse & Arbeitsstunden-Konto", async ({
     page,
   }) => {
@@ -42,29 +42,39 @@ test.describe("Meilenstein 3 – Zweistufige Dienste, Arbeitsstunden & Trainings
     await expect(page.getByText(/1\.5 \/ 8 Std\./)).toBeVisible();
   });
 
-  test("Trainer-Flow: Trainingsplaner & Übungsbibliothek mit Handball-Tags unter Taktik & Training", async ({
+  test("Trainer-Flow: Dedizierte Trainings-Zentrale mit Einheiten, Vorlagen, Blöcken & Übungen", async ({
     page,
   }) => {
     await loginAs(page, "trainer@tsv-musterstadt.de");
-    await page.goto("/taktik");
+    await page.goto("/training");
 
-    // Trainingsplaner
-    await page.getByRole("tab", { name: /^Trainingsplaner/ }).click();
-    await expect(
-      page.getByText("Vorbereitung SG Neustadt – 6:0-Abwehr & 1. Welle")
-    ).toBeVisible();
-    await expect(page.getByText("90 / 90 Min.")).toBeVisible();
+    // Tab 1: Einheiten
+    await expect(page.getByRole("heading", { name: "Training" })).toBeVisible();
+    await expect(page.getByRole("tab", { name: /^Einheiten/ })).toBeVisible();
 
-    // Übungsbibliothek mit Tag-Filter
-    await page.getByRole("tab", { name: /Übungsbibliothek/ }).click();
+    // Tab 2: Vorlagen
+    await page.getByRole("tab", { name: /^Vorlagen/ }).click();
+    await expect(page.getByRole("tab", { name: /^Vorlagen/ })).toHaveAttribute(
+      "data-state",
+      "active"
+    );
+
+    // Tab 3: Blöcke
+    await page.getByRole("tab", { name: /^Blöcke/ }).click();
+    await expect(page.getByRole("tab", { name: /^Blöcke/ })).toHaveAttribute(
+      "data-state",
+      "active"
+    );
+
+    // Tab 4: Übungen mit Tag-Filter
+    await page.getByRole("tab", { name: /^Übungen/ }).click();
     await expect(
       page.getByText("Torwart-Einwerfen & 1.-Welle-Konterpass")
     ).toBeVisible();
 
-    await page.getByRole("button", { name: "6:0-Abwehr", exact: true }).click();
-    await expect(
-      page.getByText("6:0-Abwehr: Verschieben, Helfen & Übergeben")
-    ).toBeVisible();
+    await page
+      .getByLabel("Tag filtern")
+      .selectOption("6:0-Abwehr");
     await expect(
       page.getByText("Torwart-Einwerfen & 1.-Welle-Konterpass")
     ).toHaveCount(0);

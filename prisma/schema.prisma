@@ -172,6 +172,38 @@ enum TrainingPhaseType {
   COOLDOWN
 }
 
+enum HallSpace {
+  THIRD_COURT
+  HALF_COURT
+  FULL_COURT
+  OUTDOOR_GYM
+}
+
+enum TrainingIntensity {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum TrainingScope {
+  TEAM
+  CLUB
+}
+
+enum TrainingSessionStatus {
+  DRAFT
+  PLANNED
+  COMPLETED
+}
+
+enum TrainingNoteCategory {
+  GENERAL
+  SITUATION
+  SPORTING
+  NEXT_TIME
+  HEALTH_LOAD
+}
+
 // ============================================================================
 // Enums (Meilenstein 4)
 // ============================================================================
@@ -363,8 +395,10 @@ model Club {
   leagueImportSources LeagueImportSource[]
   matchdays           Matchday[]
   workDuties          WorkDuty[]
-  drills              Drill[]
-  trainingPlans       TrainingPlan[]
+  drills               Drill[]
+  trainingBlocks       TrainingBlock[]
+  trainingPlans        TrainingPlan[]
+  trainingSessionNotes TrainingSessionNote[]
   tacticPlays         TacticPlay[]
   opponents           Opponent[]
   scoutingNotes       ScoutingNote[]
@@ -425,8 +459,10 @@ model Team {
   leagueSyncLogs      LeagueSyncChangeLog[]
   teamDuties          WorkDuty[]            @relation("DutyOwnerTeam")
   delegatedDuties     WorkDuty[]            @relation("DutyDelegatedTeam")
-  drills              Drill[]
-  trainingPlans       TrainingPlan[]
+  drills               Drill[]
+  trainingBlocks       TrainingBlock[]
+  trainingPlans        TrainingPlan[]
+  trainingSessionNotes TrainingSessionNote[]
   tacticPlays         TacticPlay[]
   opponents           Opponent[]
   scoutingNotes       ScoutingNote[]
@@ -619,7 +655,7 @@ model Event {
   carpools       Carpool[]
   leagueSyncLogs LeagueSyncChangeLog[]
   workDuties     WorkDuty[]
-  trainingPlans  TrainingPlan[]
+  trainingPlan   TrainingPlan?
   scoutingNotes  ScoutingNote[]
   buffet         EventBuffet?
 
@@ -854,41 +890,113 @@ model Drill {
   teamId          String?
   team            Team?             @relation(fields: [teamId], references: [id], onDelete: Cascade)
   createdByUserId String
+  updatedByUserId String?
   title           String
   description     String?
+  coachingPoints  String?
+  variations      String?
   phase           TrainingPhaseType @default(TECHNIQUE)
   durationMinutes Int               @default(15)
+  minPlayers      Int?
+  maxPlayers      Int?
+  hallSpace       HallSpace?
+  intensity       TrainingIntensity @default(MEDIUM)
   tags            String[]          @default([])
   equipment       String?
+  referenceUrl    String?
   tacticPlayId    String?
+  tacticPlay      TacticPlay?       @relation(fields: [tacticPlayId], references: [id], onDelete: SetNull)
   createdAt       DateTime          @default(now())
   updatedAt       DateTime          @updatedAt
 
   @@index([clubId])
   @@index([teamId])
+  @@index([tacticPlayId])
   @@map("drill")
 }
 
-model TrainingPlan {
-  id                    String   @id @default(cuid())
-  clubId                String
-  club                  Club     @relation(fields: [clubId], references: [id], onDelete: Cascade)
-  teamId                String
-  team                  Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
-  eventId               String?
-  event                 Event?   @relation(fields: [eventId], references: [id], onDelete: SetNull)
-  createdByUserId       String
-  title                 String
-  focus                 String?
-  targetDurationMinutes Int      @default(90)
-  phases                Json     @default("[]")
-  isSharedWithTeam      Boolean  @default(false)
-  createdAt             DateTime @default(now())
-  updatedAt             DateTime @updatedAt
+model TrainingBlock {
+  id              String            @id @default(cuid())
+  clubId          String
+  club            Club              @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  teamId          String?
+  team            Team?             @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  createdByUserId String
+  updatedByUserId String?
+  title           String
+  description     String?
+  phase           TrainingPhaseType @default(TECHNIQUE)
+  tags            String[]          @default([])
+  items           Json              @default("[]")
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
 
   @@index([clubId])
   @@index([teamId])
+  @@map("training_block")
+}
+
+model TrainingPlan {
+  id                    String                @id @default(cuid())
+  clubId                String
+  club                  Club                  @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  teamId                String
+  team                  Team                  @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  eventId               String?               @unique
+  event                 Event?                @relation(fields: [eventId], references: [id], onDelete: SetNull)
+  sourceTemplateId      String?
+  isTemplate            Boolean               @default(true)
+  scope                 TrainingScope         @default(TEAM)
+  status                TrainingSessionStatus @default(PLANNED)
+  createdByUserId       String
+  updatedByUserId       String?
+  updatedByName         String?
+  title                 String
+  focus                 String?
+  tags                  String[]              @default([])
+  intensity             TrainingIntensity     @default(MEDIUM)
+  hallSpace             HallSpace?
+  targetDurationMinutes Int                   @default(90)
+  blocks                Json                  @default("[]")
+  phases                Json                  @default("[]")
+  isSharedWithTeam      Boolean               @default(false)
+  sharedAt              DateTime?
+  teamNotice            String?
+  coachPrepNotes        String?
+  completedAt           DateTime?
+  sessionRating         Int?
+  createdAt             DateTime              @default(now())
+  updatedAt             DateTime              @updatedAt
+
+  sessionNotes TrainingSessionNote[]
+
+  @@index([clubId])
+  @@index([teamId])
+  @@index([clubId, isTemplate, scope])
+  @@index([teamId, isTemplate])
+  @@index([teamId, updatedAt])
   @@map("training_plan")
+}
+
+model TrainingSessionNote {
+  id             String               @id @default(cuid())
+  clubId         String
+  club           Club                 @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  teamId         String
+  team           Team                 @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  trainingPlanId String
+  trainingPlan   TrainingPlan         @relation(fields: [trainingPlanId], references: [id], onDelete: Cascade)
+  authorUserId   String
+  authorName     String
+  category       TrainingNoteCategory @default(GENERAL)
+  content        String
+  isResolved     Boolean              @default(false)
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+
+  @@index([trainingPlanId, createdAt])
+  @@index([teamId, category, isResolved])
+  @@map("training_session_note")
 }
 
 // ============================================================================
@@ -913,6 +1021,7 @@ model TacticPlay {
   updatedAt        DateTime       @updatedAt
 
   scoutingNotes ScoutingNote[]
+  drills        Drill[]
 
   @@index([clubId])
   @@index([teamId])

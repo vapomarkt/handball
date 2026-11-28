@@ -1,14 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import {
   AlertCircle,
-  BookOpen,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Copy,
-  Dumbbell,
   FileText,
   List,
   Loader2,
@@ -25,7 +24,6 @@ import {
 import { useAppContext } from "@/components/providers/app-context";
 import { ScoutingPanel } from "@/components/scouting/scouting-panel";
 import { HandballCourtBoard } from "@/components/tactics/handball-court-board";
-import { TrainingPanel } from "@/components/training/training-panel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -70,7 +68,7 @@ import {
 } from "@/domain/services/tactic-board-history";
 import { createFormationPreset } from "@/domain/services/tactic-presets";
 
-type ActiveTab = "playbook" | "scouting" | "plans" | "drills";
+type ActiveTab = "playbook" | "scouting";
 
 type PendingNavigationAction =
   | { type: "select-play"; play: TacticPlayDTO; switchToPlaybook?: boolean }
@@ -100,8 +98,10 @@ function createDefaultNewDraft(): SavedDraftSnapshot {
   };
 }
 
-export default function TaktikUndTrainingPage() {
+function TaktikPageContent() {
   const { me, activeTeam } = useAppContext();
+  const searchParams = useSearchParams();
+  const playIdFromUrl = searchParams.get("playId");
 
   const [tab, setTab] = useState<ActiveTab>("playbook");
   const [plays, setPlays] = useState<TacticPlayDTO[]>([]);
@@ -145,9 +145,6 @@ export default function TaktikUndTrainingPage() {
 
   const isCoachingStaff = isCoachingStaffMember(activeTeam);
   const isTeamStaff = isStaffMember(activeTeam);
-
-  const effectiveTab: ActiveTab =
-    !isTeamStaff && (tab === "plans" || tab === "drills") ? "playbook" : tab;
 
   const currentSignature = useMemo(
     () =>
@@ -313,7 +310,12 @@ export default function TaktikUndTrainingPage() {
         if (!active || !res.ok) return;
         const list: TacticPlayDTO[] = (await res.json()).plays ?? [];
         setPlays(list);
-        if (list.length > 0) {
+        const requested = playIdFromUrl
+          ? list.find((p) => p.id === playIdFromUrl)
+          : null;
+        if (requested) {
+          selectPlayIntoEditor(requested, { bumpNonce: true });
+        } else if (list.length > 0) {
           selectPlayIntoEditor(list[0], { bumpNonce: true });
         }
       })
@@ -323,7 +325,7 @@ export default function TaktikUndTrainingPage() {
     return () => {
       active = false;
     };
-  }, [activeTeam, selectPlayIntoEditor]);
+  }, [activeTeam, playIdFromUrl, selectPlayIntoEditor]);
 
   const filteredPlays = useMemo(() => {
     if (categoryFilter === "ALL") return plays;
@@ -494,14 +496,14 @@ export default function TaktikUndTrainingPage() {
     <div className="space-y-5">
       {/* Kompakter, rollenadaptiver Header */}
       <PageHeader
-        title={isTeamStaff ? "Taktik & Training" : "Playbook"}
+        title={isTeamStaff ? "Taktik" : "Playbook"}
         subtitle={
           isTeamStaff
-            ? `${activeTeam.teamName} · Spielzüge, Scouting & Trainingsplanung`
+            ? `${activeTeam.teamName} · Spielzüge & Gegner-Scouting`
             : `Freigegebene Spielzüge · ${activeTeam.teamName}`
         }
         actions={
-          isCoachingStaff && effectiveTab === "playbook" ? (
+          isCoachingStaff && tab === "playbook" ? (
             <Button
               variant={saveIsPrimary ? "outline" : "default"}
               onClick={() => runOrConfirmNavigation({ type: "new-play" })}
@@ -513,11 +515,8 @@ export default function TaktikUndTrainingPage() {
         }
       />
 
-      {/* Ruhige Segmented Tabs – fachlich sauber vereint, Trainingsplanung nur für Staff */}
-      <Tabs
-        value={effectiveTab}
-        onValueChange={(v) => setTab(v as ActiveTab)}
-      >
+      {/* Ruhige Segmented Tabs – sauber fokussiert auf Playbook & Scouting */}
+      <Tabs value={tab} onValueChange={(v) => setTab(v as ActiveTab)}>
         <TabsList>
           <TabsTrigger value="playbook">
             <Waypoints className="h-4 w-4" />
@@ -527,23 +526,11 @@ export default function TaktikUndTrainingPage() {
             <Shield className="h-4 w-4" />
             {isTeamStaff ? "Scouting" : "Matchplan"}
           </TabsTrigger>
-          {isTeamStaff && (
-            <TabsTrigger value="plans">
-              <Dumbbell className="h-4 w-4" />
-              Trainingsplaner
-            </TabsTrigger>
-          )}
-          {isTeamStaff && (
-            <TabsTrigger value="drills">
-              <BookOpen className="h-4 w-4" />
-              Übungsbibliothek
-            </TabsTrigger>
-          )}
         </TabsList>
       </Tabs>
 
       {/* TAB 1: INTERAKTIVES TAKTIKBOARD & PLAYBOOK */}
-      {effectiveTab === "playbook" && (
+      {tab === "playbook" && (
         <>
           {!loading && plays.length === 0 && !isCoachingStaff ? (
             <EmptyState
@@ -951,28 +938,12 @@ export default function TaktikUndTrainingPage() {
       )}
 
       {/* TAB 2: GEGNER-SCOUTING & MATCHPLAN */}
-      {effectiveTab === "scouting" && (
+      {tab === "scouting" && (
         <ScoutingPanel
           teamId={activeTeam.teamId}
           isStaff={isCoachingStaff}
           plays={plays}
           onOpenTacticPlay={handleJumpToPlay}
-        />
-      )}
-
-      {/* TAB 3 & 4: TRAININGSPLANER & ÜBUNGSBIBLIOTHEK (fachlich sauber vereint) */}
-      {effectiveTab === "plans" && isTeamStaff && (
-        <TrainingPanel
-          teamId={activeTeam.teamId}
-          mode="plans"
-          isStaff={isCoachingStaff}
-        />
-      )}
-      {effectiveTab === "drills" && isTeamStaff && (
-        <TrainingPanel
-          teamId={activeTeam.teamId}
-          mode="drills"
-          isStaff={isCoachingStaff}
         />
       )}
 
@@ -1005,5 +976,13 @@ export default function TaktikUndTrainingPage() {
         onConfirm={executePendingNavigation}
       />
     </div>
+  );
+}
+
+export default function TaktikPage() {
+  return (
+    <Suspense fallback={null}>
+      <TaktikPageContent />
+    </Suspense>
   );
 }

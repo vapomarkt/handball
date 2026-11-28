@@ -640,6 +640,32 @@ function TerminePageContent() {
                               <span>· {ev.summary.pending} offen</span>
                             )}
                           </p>
+
+                          {ev.type === "TRAINING" && ev.trainingSummary && (
+                            <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                              <span className="font-medium text-foreground">
+                                Programm: {ev.trainingSummary.title}
+                              </span>
+                              <span className="font-mono">
+                                · {ev.trainingSummary.totalPlannedMinutes} Min.
+                              </span>
+                              {isStaff && (
+                                <span>
+                                  ·{" "}
+                                  {ev.trainingSummary.isSharedWithTeam
+                                    ? "Veröffentlicht"
+                                    : "Nur Trainer"}
+                                  {ev.trainingSummary.notesCount > 0
+                                    ? ` · ${ev.trainingSummary.notesCount} ${
+                                        ev.trainingSummary.notesCount === 1
+                                          ? "Notiz"
+                                          : "Notizen"
+                                      }`
+                                    : ""}
+                                </span>
+                              )}
+                            </p>
+                          )}
                         </div>
 
                         <div className="flex items-center gap-1 shrink-0">

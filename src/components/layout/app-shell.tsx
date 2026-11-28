@@ -8,6 +8,7 @@ import {
   Check,
   ChevronsUpDown,
   ClipboardList,
+  Dumbbell,
   HelpCircle,
   LayoutDashboard,
   LogOut,
@@ -46,6 +47,7 @@ import {
 import {
   formatMemberRoles,
   hasAnyMemberRole,
+  isCoachingStaffMember,
   isStaffMember,
 } from "@/domain/schemas/handball";
 import { signOut } from "@/infrastructure/auth/auth-client";
@@ -79,7 +81,7 @@ const PRIMARY_MOBILE_TABS = [
   },
 ] as const;
 
-const MORE_ROUTES = ["/kasse", "/taktik", "/verwaltung", "/profil"];
+const MORE_ROUTES = ["/kasse", "/training", "/taktik", "/verwaltung", "/profil"];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -98,9 +100,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [moreOpen, setMoreOpen] = useState(false);
 
   const isStaff = isStaffMember(activeTeam);
+  const isCoachingStaff = isCoachingStaffMember(activeTeam);
   const canAddTeam = hasAnyMemberRole(activeTeam, ["CLUB_ADMIN", "COACH"]);
 
-  const tacticsLabel = isStaff ? "Taktik & Training" : "Playbook";
+  const tacticsLabel = isStaff ? "Taktik" : "Playbook";
   const isMoreActive = MORE_ROUTES.some(
     (route) => pathname === route || pathname.startsWith(`${route}/`)
   );
@@ -254,6 +257,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <p className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
               {isStaff ? "Trainer & Verein" : "Team-Wissen"}
             </p>
+            {isCoachingStaff && (
+              <Link
+                href="/training"
+                data-tour-id="nav-training"
+                className={cn(
+                  "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-semibold transition-colors",
+                  pathname === "/training" || pathname.startsWith("/training/")
+                    ? "bg-primary/12 text-primary"
+                    : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                )}
+              >
+                <Dumbbell className="h-4 w-4 shrink-0" />
+                <span>Training</span>
+              </Link>
+            )}
             <Link
               href="/taktik"
               data-tour-id="nav-taktik"
@@ -518,6 +536,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <Megaphone className="h-4 w-4 shrink-0 text-primary" />
               <span>Pinnwand &amp; Kasse</span>
             </Link>
+
+            {isCoachingStaff && (
+              <Link
+                href="/training"
+                onClick={() => setMoreOpen(false)}
+                className={cn(
+                  "flex min-h-11 items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold transition-colors",
+                  pathname === "/training" || pathname.startsWith("/training/")
+                    ? "bg-primary/12 text-primary"
+                    : "hover:bg-muted text-foreground"
+                )}
+              >
+                <Dumbbell className="h-4 w-4 shrink-0 text-primary" />
+                <span>Training</span>
+              </Link>
+            )}
 
             <Link
               href="/taktik"

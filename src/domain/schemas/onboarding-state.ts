@@ -172,12 +172,12 @@ export const ROLE_TOUR_STEPS: Record<MemberRole, TourStepDefinition[]> = {
       routeHint: "/termine",
     },
     {
-      id: "coach-taktik",
-      targetId: "nav-taktik",
-      title: "Taktiktafel & Training",
+      id: "coach-training",
+      targetId: "nav-training",
+      title: "Training, Blöcke & Übungen",
       description:
-        "Zeichne Spielzüge, plane Einheiten und gib fertige Spielzüge für deine Mannschaft frei.",
-      routeHint: "/taktik",
+        "Plane Trainingsprogramme aus Vorlagen und Blöcken, gib sie fürs Team frei und halte Nachbereitungen fest.",
+      routeHint: "/training",
     },
   ],
   ASSISTANT_COACH: [
@@ -206,12 +206,12 @@ export const ROLE_TOUR_STEPS: Record<MemberRole, TourStepDefinition[]> = {
       routeHint: "/termine",
     },
     {
-      id: "assistant-taktik",
-      targetId: "nav-taktik",
-      title: "Taktik & Trainingspläne",
+      id: "assistant-training",
+      targetId: "nav-training",
+      title: "Gemeinsame Trainingsplanung",
       description:
-        "Unterstütze direkt bei Trainingsinhalten, Übungen und Spielzügen.",
-      routeHint: "/taktik",
+        "Entwickle Trainingsprogramme mit Blöcken & Übungen zusammen im Trainer-Team und ergänze Hallen-Notizen.",
+      routeHint: "/training",
     },
   ],
   TEAM_MANAGER: [

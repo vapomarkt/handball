@@ -14,7 +14,15 @@ export async function GET(
   try {
     const viewer = await requireViewerContext(request.headers);
     const { teamId } = await context.params;
-    const plans = await services.training.listTrainingPlans(viewer, teamId);
+    const { searchParams } = new URL(request.url);
+    const rawMode = searchParams.get("mode");
+    const mode =
+      rawMode === "templates" || rawMode === "sessions" ? rawMode : "all";
+    const plans = await services.training.listTrainingPlans(
+      viewer,
+      teamId,
+      mode
+    );
     return jsonOk({ plans });
   } catch (error) {
     return handleApiError(error);

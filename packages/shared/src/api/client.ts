@@ -43,6 +43,14 @@ import type {
   UserOnboardingStateDTO,
 } from "../../../../src/domain/schemas/onboarding-state";
 import type { TacticPlayDTO } from "../../../../src/domain/schemas/tactic";
+import type {
+  CarryOverNoteDTO,
+  CreateTrainingSessionNoteInput,
+  TrainingPlanDTO,
+  TrainingSessionNoteDTO,
+  UpdateTrainingPlanInput,
+  UpdateTrainingSessionNoteInput,
+} from "../../../../src/domain/schemas/training";
 import type { MePayloadDTO } from "../types/dto";
 
 export interface ThrowOffApiClientConfig {
@@ -422,6 +430,84 @@ export class ThrowOffApiClient {
   ): Promise<{ buffet: EventBuffetDTO }> {
     return this.request<{ buffet: EventBuffetDTO }>(
       `/api/v1/teams/${encodeURIComponent(teamId)}/events/${encodeURIComponent(eventId)}/buffet/contributions/${encodeURIComponent(contributionId)}`,
+      { method: "DELETE" }
+    );
+  }
+
+  getEventTrainingPlan(
+    teamId: string,
+    eventId: string
+  ): Promise<{
+    plan: TrainingPlanDTO | null;
+    carryOverNotes: CarryOverNoteDTO[];
+  }> {
+    return this.request<{
+      plan: TrainingPlanDTO | null;
+      carryOverNotes: CarryOverNoteDTO[];
+    }>(
+      `/api/v1/teams/${encodeURIComponent(teamId)}/events/${encodeURIComponent(eventId)}/training`
+    );
+  }
+
+  listTeamTrainingPlans(
+    teamId: string,
+    mode: "all" | "templates" | "sessions" = "all"
+  ): Promise<{ plans: TrainingPlanDTO[] }> {
+    return this.request<{ plans: TrainingPlanDTO[] }>(
+      `/api/v1/teams/${encodeURIComponent(teamId)}/training-plans?mode=${encodeURIComponent(mode)}`
+    );
+  }
+
+  updateTrainingPlan(
+    teamId: string,
+    planId: string,
+    input: UpdateTrainingPlanInput
+  ): Promise<{ plan: TrainingPlanDTO }> {
+    return this.request<{ plan: TrainingPlanDTO }>(
+      `/api/v1/teams/${encodeURIComponent(teamId)}/training-plans/${encodeURIComponent(planId)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(input),
+      }
+    );
+  }
+
+  createTrainingSessionNote(
+    teamId: string,
+    planId: string,
+    input: CreateTrainingSessionNoteInput
+  ): Promise<{ note: TrainingSessionNoteDTO }> {
+    return this.request<{ note: TrainingSessionNoteDTO }>(
+      `/api/v1/teams/${encodeURIComponent(teamId)}/training-plans/${encodeURIComponent(planId)}/notes`,
+      {
+        method: "POST",
+        body: JSON.stringify(input),
+      }
+    );
+  }
+
+  updateTrainingSessionNote(
+    teamId: string,
+    planId: string,
+    noteId: string,
+    input: UpdateTrainingSessionNoteInput
+  ): Promise<{ note: TrainingSessionNoteDTO }> {
+    return this.request<{ note: TrainingSessionNoteDTO }>(
+      `/api/v1/teams/${encodeURIComponent(teamId)}/training-plans/${encodeURIComponent(planId)}/notes/${encodeURIComponent(noteId)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(input),
+      }
+    );
+  }
+
+  deleteTrainingSessionNote(
+    teamId: string,
+    planId: string,
+    noteId: string
+  ): Promise<{ deleted: true }> {
+    return this.request<{ deleted: true }>(
+      `/api/v1/teams/${encodeURIComponent(teamId)}/training-plans/${encodeURIComponent(planId)}/notes/${encodeURIComponent(noteId)}`,
       { method: "DELETE" }
     );
   }

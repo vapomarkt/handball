@@ -8,6 +8,7 @@ import {
   DutyCategory,
   DutyScope,
   EventType,
+  HallSpace,
   HandballPosition,
   InviteType,
   JerseyCondition,
@@ -23,7 +24,11 @@ import {
   TeamGender,
   ThreatLevel,
   ThrowingHand,
+  TrainingIntensity,
+  TrainingNoteCategory,
   TrainingPhaseType,
+  TrainingScope,
+  TrainingSessionStatus,
 } from "@prisma/client";
 import { hashPassword } from "better-auth/crypto";
 import { Pool } from "pg";
@@ -869,6 +874,28 @@ async function main() {
     },
   });
 
+  const mjdTrainingLast = await prisma.event.upsert({
+    where: { id: "event-mjd-training-last" },
+    update: {
+      title: "Mannschaftstraining männliche D-Jugend (Technik & Tempo)",
+      venueId: halleHollenstedt1.id,
+      startAt: daysFromNow(-5, 17, 0),
+      endAt: daysFromNow(-5, 18, 30),
+    },
+    create: {
+      id: "event-mjd-training-last",
+      clubId: club.id,
+      teamId: mjdTeam.id,
+      venueId: halleHollenstedt1.id,
+      type: EventType.TRAINING,
+      title: "Mannschaftstraining männliche D-Jugend (Technik & Tempo)",
+      description: "Durchgeführtes Training mit Fokus auf Passsicherheit & Rückzug.",
+      startAt: daysFromNow(-5, 17, 0),
+      endAt: daysFromNow(-5, 18, 30),
+      requireDeclineReason: false,
+    },
+  });
+
   // 11. Offizielle Spiele der Regionsoberliga MJD Nord 2026/27 (aus nuLiga HVNB importiert)
   const lastMatchSquadIds = [
     "member-mjd-fiete-ruser",
@@ -1537,10 +1564,17 @@ async function main() {
     },
   });
 
-  // 16. Übungsbibliothek & Trainingsplan für D-Jugend (M3)
+  // 16. Übungsbibliothek, Blöcke, Vorlagen & Trainings-Tagebuch für D-Jugend (M3)
   const drillWarmup = await prisma.drill.upsert({
     where: { id: "drill-tjh-tw-konter" },
-    update: {},
+    update: {
+      coachingPoints:
+        "Sauberes Fangen im Lauf, Blickkontakt mit dem Torwart vor dem Start.",
+      minPlayers: 6,
+      maxPlayers: 16,
+      hallSpace: HallSpace.FULL_COURT,
+      intensity: TrainingIntensity.MEDIUM,
+    },
     create: {
       id: "drill-tjh-tw-konter",
       clubId: club.id,
@@ -1548,8 +1582,15 @@ async function main() {
       title: "Torwart-Einwerfen & 1.-Welle-Konterpass",
       description:
         "Saubere Schlag- und Sprungwürfe aus dem Rückraum, direkt gefolgt von schnellem Umschaltpass auf den startenden Außen.",
+      coachingPoints:
+        "Sauberes Fangen im Lauf, Blickkontakt mit dem Torwart vor dem Start.",
+      variations: "Bei 1 Torwart nach je 6 Würfen kurze Trinkpause einlegen.",
       phase: TrainingPhaseType.WARMUP,
       durationMinutes: 15,
+      minPlayers: 6,
+      maxPlayers: 16,
+      hallSpace: HallSpace.FULL_COURT,
+      intensity: TrainingIntensity.MEDIUM,
       tags: ["Torwart", "Gegenstoß", "Wurftraining"],
       equipment: "12 Handbälle (Größe 1), 4 Hütchen",
     },
@@ -1557,7 +1598,14 @@ async function main() {
 
   const drillDefense = await prisma.drill.upsert({
     where: { id: "drill-tjh-1-5-abwehr" },
-    update: {},
+    update: {
+      coachingPoints:
+        "Lautstarke Kommunikation beim Übergeben („Meiner!“, „Wechsel!“) und aktive Arme.",
+      minPlayers: 8,
+      maxPlayers: 14,
+      hallSpace: HallSpace.HALF_COURT,
+      intensity: TrainingIntensity.HIGH,
+    },
     create: {
       id: "drill-tjh-1-5-abwehr",
       clubId: club.id,
@@ -1565,8 +1613,15 @@ async function main() {
       title: "Offensive 1:5-Abwehr: Passwege zustellen & Helfen",
       description:
         "D-Jugend-gerechte offensive Deckung: aktives Herausarbeiten auf den ballführenden Spieler und rechtzeitiges Absinken zur Ballseite.",
+      coachingPoints:
+        "Lautstarke Kommunikation beim Übergeben („Meiner!“, „Wechsel!“) und aktive Arme.",
+      variations: "Bei unter 10 Spielern als 3-gegen-3 auf einer Hallenseite.",
       phase: TrainingPhaseType.TACTICS,
       durationMinutes: 25,
+      minPlayers: 8,
+      maxPlayers: 14,
+      hallSpace: HallSpace.HALF_COURT,
+      intensity: TrainingIntensity.HIGH,
       tags: ["1:5-Abwehr", "1-gegen-1", "Ballgewinn"],
       equipment: "Leibchen (2 Farben), 6 Bälle (Größe 1)",
     },
@@ -1574,7 +1629,14 @@ async function main() {
 
   const drillGameForm = await prisma.drill.upsert({
     where: { id: "drill-tjh-ueberzahl-4-3" },
-    update: {},
+    update: {
+      coachingPoints:
+        "Tiefe annehmen und Verteidiger binden, bevor parallel weitergespielt wird.",
+      minPlayers: 8,
+      maxPlayers: 14,
+      hallSpace: HallSpace.HALF_COURT,
+      intensity: TrainingIntensity.MEDIUM,
+    },
     create: {
       id: "drill-tjh-ueberzahl-4-3",
       clubId: club.id,
@@ -1582,10 +1644,211 @@ async function main() {
       title: "Stoßen & Weitergeben im 4-gegen-3 bis zur Außenchance",
       description:
         "Tiefe annehmen, Verteidiger binden und rechtzeitig parallel weiterspielen.",
+      coachingPoints:
+        "Tiefe annehmen und Verteidiger binden, bevor parallel weitergespielt wird.",
+      variations: "Bei 7–8 Spielern im 3-gegen-2 spielen.",
       phase: TrainingPhaseType.GAME_FORM,
       durationMinutes: 25,
+      minPlayers: 8,
+      maxPlayers: 14,
+      hallSpace: HallSpace.HALF_COURT,
+      intensity: TrainingIntensity.MEDIUM,
       tags: ["Stoßen", "Überzahl", "Wurftraining"],
       equipment: "Leibchen, 8 Bälle (Größe 1)",
+    },
+  });
+
+  const warmupBlock = await prisma.trainingBlock.upsert({
+    where: { id: "block-tjh-warmup-tw" },
+    update: {},
+    create: {
+      id: "block-tjh-warmup-tw",
+      clubId: club.id,
+      teamId: null, // Vereinsweit nutzbar
+      createdByUserId: coachUser.id,
+      title: "Standard-Warmup: TW-Einwerfen & 1-gegen-1",
+      description:
+        "30-Minuten-Einstieg mit Ballgefühl, Torwart-Einbindung und beidseitiger Körpertäuschung.",
+      phase: TrainingPhaseType.WARMUP,
+      tags: ["Torwart", "Gegenstoß", "1-gegen-1"],
+      items: [
+        {
+          id: "blk-ex-1",
+          phase: "WARMUP",
+          title: drillWarmup.title,
+          durationMinutes: 15,
+          drillId: drillWarmup.id,
+          description: drillWarmup.description,
+          coachingPoints: drillWarmup.coachingPoints,
+          equipment: drillWarmup.equipment,
+          tags: ["Torwart", "Gegenstoß"],
+        },
+        {
+          id: "blk-ex-2",
+          phase: "TECHNIQUE",
+          title: "Körpertäuschung 1-gegen-1 & Schlagwurf",
+          durationMinutes: 15,
+          description:
+            "Beidseitige Täuschung gegen stehende Hütchen und aktive Partner mit Abschluss.",
+          coachingPoints: "Tiefer Körperschwerpunkt, Ball sicher am Körper.",
+          equipment: "Hütchen, 10 Bälle (Größe 1)",
+          tags: ["1-gegen-1", "Wurftraining"],
+        },
+      ],
+    },
+  });
+
+  const defenseBlock = await prisma.trainingBlock.upsert({
+    where: { id: "block-tjh-1-5-game" },
+    update: {},
+    create: {
+      id: "block-tjh-1-5-game",
+      clubId: club.id,
+      teamId: mjdTeam.id, // Team-interner Block
+      createdByUserId: coachUser.id,
+      title: "1:5-Abwehr & Überzahl-Spielform",
+      description:
+        "D-Jugend-Hauptteil für Ballgewinne in der offensiven Deckung und Überzahl bis Außen.",
+      phase: TrainingPhaseType.TACTICS,
+      tags: ["1:5-Abwehr", "Überzahl", "Stoßen"],
+      items: [
+        {
+          id: "blk-ex-3",
+          phase: "TACTICS",
+          title: drillDefense.title,
+          durationMinutes: 25,
+          drillId: drillDefense.id,
+          description: drillDefense.description,
+          coachingPoints: drillDefense.coachingPoints,
+          equipment: drillDefense.equipment,
+          tags: ["1:5-Abwehr"],
+        },
+        {
+          id: "blk-ex-4",
+          phase: "GAME_FORM",
+          title: drillGameForm.title,
+          durationMinutes: 25,
+          drillId: drillGameForm.id,
+          description: drillGameForm.description,
+          coachingPoints: drillGameForm.coachingPoints,
+          equipment: drillGameForm.equipment,
+          tags: ["Überzahl", "Stoßen"],
+        },
+      ],
+    },
+  });
+
+  const upcomingBlocks = [
+    {
+      id: "plan-blk-1",
+      title: warmupBlock.title,
+      phase: "WARMUP",
+      sourceBlockId: warmupBlock.id,
+      assignedCoachName: "Trainer-Team",
+      stationLabel: "Ganze Halle",
+      exercises: [
+        {
+          id: "ph-1",
+          phase: "WARMUP",
+          title: drillWarmup.title,
+          durationMinutes: 15,
+          drillId: drillWarmup.id,
+          description: drillWarmup.description,
+          coachingPoints: drillWarmup.coachingPoints,
+          equipment: drillWarmup.equipment,
+          notes: "Auf sauberes Fangen im Lauf achten.",
+          tags: ["Torwart", "Gegenstoß"],
+        },
+        {
+          id: "ph-2",
+          phase: "TECHNIQUE",
+          title: "Körpertäuschung 1-gegen-1 & Schlagwurf",
+          durationMinutes: 15,
+          equipment: "Hütchen, 10 Bälle (Größe 1)",
+          description:
+            "Beidseitige Täuschung gegen stehende Hütchen und aktive Partner.",
+          coachingPoints: "Erster Schritt explosiv am Verteidiger vorbei.",
+          tags: ["1-gegen-1", "Wurftraining"],
+        },
+      ],
+    },
+    {
+      id: "plan-blk-2",
+      title: defenseBlock.title,
+      phase: "TACTICS",
+      sourceBlockId: defenseBlock.id,
+      stationLabel: "Halbfeld + Umschaltspiel",
+      exercises: [
+        {
+          id: "ph-3",
+          phase: "TACTICS",
+          title: drillDefense.title,
+          durationMinutes: 25,
+          drillId: drillDefense.id,
+          description: drillDefense.description,
+          coachingPoints: drillDefense.coachingPoints,
+          equipment: drillDefense.equipment,
+          notes: "Lautstarke Kommunikation beim Übergeben.",
+          tags: ["1:5-Abwehr"],
+        },
+        {
+          id: "ph-4",
+          phase: "GAME_FORM",
+          title: drillGameForm.title,
+          durationMinutes: 25,
+          drillId: drillGameForm.id,
+          description: drillGameForm.description,
+          coachingPoints: drillGameForm.coachingPoints,
+          equipment: drillGameForm.equipment,
+          notes: "Zusatzpunkt bei Tor über Außen oder Gegenstoß.",
+          tags: ["Überzahl", "Stoßen"],
+        },
+      ],
+    },
+    {
+      id: "plan-blk-3",
+      title: "Cool-down & Spielbesprechung",
+      phase: "COOLDOWN",
+      exercises: [
+        {
+          id: "ph-5",
+          phase: "COOLDOWN",
+          title: "Auslaufen, Dehnkreis & kurze Spielbesprechung",
+          durationMinutes: 10,
+          description: "Lockeres Auslaufen, Dehnen und Infos fürs Wochenende.",
+          notes: "Treffpunkt und Fahrgemeinschaften für Klecken klären.",
+          tags: ["Athletik"],
+        },
+      ],
+    },
+  ];
+
+  // Vereinsweite Trainingsvorlage
+  await prisma.trainingPlan.upsert({
+    where: { id: "tpl-tjh-jugend-standard-90" },
+    update: {},
+    create: {
+      id: "tpl-tjh-jugend-standard-90",
+      clubId: club.id,
+      teamId: mjdTeam.id,
+      eventId: null,
+      isTemplate: true,
+      scope: TrainingScope.CLUB,
+      status: TrainingSessionStatus.PLANNED,
+      createdByUserId: coachUser.id,
+      updatedByUserId: coachUser.id,
+      updatedByName: coachUser.name,
+      title: "Jugend-Standard 90 Min. – Offensive Deckung & 1. Welle",
+      focus: "Aktive Ballgewinne, sauberes 1-gegen-1 und Überzahlspiel",
+      tags: ["1:5-Abwehr", "Gegenstoß", "Überzahl", "Torwart"],
+      intensity: TrainingIntensity.MEDIUM,
+      hallSpace: HallSpace.FULL_COURT,
+      targetDurationMinutes: 90,
+      blocks: upcomingBlocks,
+      phases: [],
+      isSharedWithTeam: false,
+      coachPrepNotes:
+        "Bewährtes Grundgerüst für 10–14 Jugendspieler; bei kleinerer Gruppe im 4-gegen-3 statt 6-gegen-6 abschließen.",
     },
   });
 
@@ -1594,20 +1857,41 @@ async function main() {
     update: {
       title:
         "Vorbereitung HL Buchholz 08 - Rosengarten II – 1:5-Abwehr & 1. Welle",
+      isTemplate: false,
       isSharedWithTeam: true,
+      blocks: upcomingBlocks,
+      teamNotice:
+        "Bitte 10 Minuten früher in der Halle sein – wir starten pünktlich mit Ball-Warmup!",
+      coachPrepNotes:
+        "Hütchen und Leibchen vorab aufbauen. Beim 1:5-Block auf die Rückzugs-Zuordnung achten.",
     },
     create: {
       id: "plan-tjh-mjd-rosengarten",
       clubId: club.id,
       teamId: mjdTeam.id,
       eventId: mjdTrainingNext.id,
+      sourceTemplateId: "tpl-tjh-jugend-standard-90",
+      isTemplate: false,
+      scope: TrainingScope.TEAM,
+      status: TrainingSessionStatus.PLANNED,
       createdByUserId: coachUser.id,
+      updatedByUserId: coachUser.id,
+      updatedByName: coachUser.name,
       title:
         "Vorbereitung HL Buchholz 08 - Rosengarten II – 1:5-Abwehr & 1. Welle",
       focus:
         "Aktive Ballgewinne in der 1:5-Abwehr & schnelles Umschalten nach vorn",
+      tags: ["1:5-Abwehr", "Gegenstoß", "Überzahl", "Torwart"],
+      intensity: TrainingIntensity.MEDIUM,
+      hallSpace: HallSpace.FULL_COURT,
       targetDurationMinutes: 90,
+      blocks: upcomingBlocks,
       isSharedWithTeam: true,
+      sharedAt: new Date(),
+      teamNotice:
+        "Bitte 10 Minuten früher in der Halle sein – wir starten pünktlich mit Ball-Warmup!",
+      coachPrepNotes:
+        "Hütchen und Leibchen vorab aufbauen. Beim 1:5-Block auf die Rückzugs-Zuordnung achten.",
       phases: [
         {
           id: "ph-1",
@@ -1652,6 +1936,70 @@ async function main() {
           notes: "Treffpunkt und Fahrgemeinschaften für Klecken klären.",
         },
       ],
+    },
+  });
+
+  // Durchgeführtes letztes Training inkl. Nachbereitungs-Anmerkungen (Carry-Over!)
+  const pastPlan = await prisma.trainingPlan.upsert({
+    where: { id: "plan-tjh-mjd-last" },
+    update: {},
+    create: {
+      id: "plan-tjh-mjd-last",
+      clubId: club.id,
+      teamId: mjdTeam.id,
+      eventId: mjdTrainingLast.id,
+      isTemplate: false,
+      scope: TrainingScope.TEAM,
+      status: TrainingSessionStatus.COMPLETED,
+      createdByUserId: coachUser.id,
+      updatedByUserId: coachUser.id,
+      updatedByName: coachUser.name,
+      title: "Passsicherheit, 1-gegen-1 & Rückzugsverhalten",
+      focus: "Sauberes Fangen im Tempo und schnelles Zurücklaufen nach Ballverlust",
+      tags: ["Passen & Fangen", "1-gegen-1", "Rückzugsverhalten"],
+      intensity: TrainingIntensity.MEDIUM,
+      hallSpace: HallSpace.HALF_COURT,
+      targetDurationMinutes: 90,
+      blocks: upcomingBlocks.slice(0, 2),
+      phases: [],
+      isSharedWithTeam: true,
+      sharedAt: daysFromNow(-6, 18, 0),
+      completedAt: daysFromNow(-5, 19, 0),
+      sessionRating: 4,
+    },
+  });
+
+  await prisma.trainingSessionNote.upsert({
+    where: { id: "note-tjh-mjd-last-sporting" },
+    update: {},
+    create: {
+      id: "note-tjh-mjd-last-sporting",
+      clubId: club.id,
+      teamId: mjdTeam.id,
+      trainingPlanId: pastPlan.id,
+      authorUserId: coachUser.id,
+      authorName: coachUser.name,
+      category: TrainingNoteCategory.SPORTING,
+      content:
+        "Sehr hohe Trainingsbeteiligung und super Stimmung im 4-gegen-3. Die Außen wurden deutlich häufiger freigespielt.",
+      isResolved: true,
+    },
+  });
+
+  await prisma.trainingSessionNote.upsert({
+    where: { id: "note-tjh-mjd-last-next" },
+    update: {},
+    create: {
+      id: "note-tjh-mjd-last-next",
+      clubId: club.id,
+      teamId: mjdTeam.id,
+      trainingPlanId: pastPlan.id,
+      authorUserId: coachUser.id,
+      authorName: coachUser.name,
+      category: TrainingNoteCategory.NEXT_TIME,
+      content:
+        "Nach Ballverlust im Rückraum fehlte zweimal die Zuordnung beim Rückzug – zu Beginn der 1:5-Übung nochmal kurz ansprechen.",
+      isResolved: false,
     },
   });
 

@@ -1,6 +1,9 @@
+import type { Prisma } from "@prisma/client";
 import {
+  CreateTrainingPlanRecordInput,
   DutyRepository,
   TrainingRepository,
+  UpdateTrainingPlanRecordInput,
 } from "@/domain/adapters/m3-repositories";
 import {
   CreateMatchdayInput,
@@ -12,14 +15,26 @@ import {
   WorkDutyDTO,
 } from "@/domain/schemas/duty";
 import {
+  CarryOverNoteDTO,
   CreateDrillInput,
-  CreateTrainingPlanInput,
+  CreateTrainingBlockInput,
+  CreateTrainingSessionNoteInput,
   DrillDTO,
-  TrainingPhaseItem,
-  TrainingPhaseItemSchema,
+  TrainingBlockDTO,
   TrainingPlanDTO,
-  UpdateTrainingPlanInput,
+  TrainingSessionNoteDTO,
+  UpdateDrillInput,
+  UpdateTrainingBlockInput,
+  UpdateTrainingSessionNoteInput,
 } from "@/domain/schemas/training";
+import {
+  aggregateEquipmentFromExercises,
+  aggregateTrainingEquipment,
+  computeBlocksTotalMinutes,
+  flattenBlocksToPhases,
+  normalizePlanBlocks,
+  parseExerciseItemsJson,
+} from "@/domain/services/training-helpers";
 import { prisma } from "../db/prisma";
 
 const DUTY_INCLUDE = {
@@ -346,90 +361,208 @@ export class PrismaDutyRepository implements DutyRepository {
   }
 }
 
-function parsePhasesJson(raw: unknown): TrainingPhaseItem[] {
-  if (!Array.isArray(raw)) return [];
-  const parsed: TrainingPhaseItem[] = [];
-  for (const item of raw) {
-    const res = TrainingPhaseItemSchema.safeParse(item);
-    if (res.success) parsed.push(res.data);
-  }
-  return parsed;
+const DRILL_INCLUDE = {
+  team: { select: { name: true } },
+  tacticPlay: { select: { title: true } },
+} as const;
+
+const BLOCK_INCLUDE = {
+  team: { select: { name: true } },
+} as const;
+
+const TRAINING_PLAN_INCLUDE = {
+  team: { select: { name: true } },
+  event: {
+    select: {
+      id: true,
+      title: true,
+      startAt: true,
+      endAt: true,
+      isCancelled: true,
+      venue: { select: { name: true } },
+    },
+  },
+  sessionNotes: {
+    orderBy: { createdAt: "desc" as const },
+  },
+} as const;
+
+type PrismaDrillRow = NonNullable<
+  Awaited<
+    ReturnType<
+      typeof prisma.drill.findUnique<{
+        where: { id: string };
+        include: typeof DRILL_INCLUDE;
+      }>
+    >
+  >
+>;
+
+type PrismaBlockRow = NonNullable<
+  Awaited<
+    ReturnType<
+      typeof prisma.trainingBlock.findUnique<{
+        where: { id: string };
+        include: typeof BLOCK_INCLUDE;
+      }>
+    >
+  >
+>;
+
+type PrismaTrainingPlanRow = NonNullable<
+  Awaited<
+    ReturnType<
+      typeof prisma.trainingPlan.findUnique<{
+        where: { id: string };
+        include: typeof TRAINING_PLAN_INCLUDE;
+      }>
+    >
+  >
+>;
+
+function mapDrill(d: PrismaDrillRow): DrillDTO {
+  return {
+    id: d.id,
+    clubId: d.clubId,
+    teamId: d.teamId,
+    scope: d.teamId === null ? "CLUB" : "TEAM",
+    ownerTeamName: d.team?.name ?? null,
+    title: d.title,
+    description: d.description,
+    coachingPoints: d.coachingPoints,
+    variations: d.variations,
+    phase: d.phase,
+    durationMinutes: d.durationMinutes,
+    minPlayers: d.minPlayers,
+    maxPlayers: d.maxPlayers,
+    hallSpace: d.hallSpace,
+    intensity: d.intensity,
+    tags: d.tags,
+    equipment: d.equipment,
+    referenceUrl: d.referenceUrl,
+    tacticPlayId: d.tacticPlayId,
+    tacticPlayTitle: d.tacticPlay?.title ?? null,
+    createdAt: d.createdAt.toISOString(),
+    updatedAt: d.updatedAt.toISOString(),
+  };
 }
 
-function mapTrainingPlan(p: {
-  id: string;
-  clubId: string;
-  teamId: string;
-  eventId: string | null;
-  title: string;
-  focus: string | null;
-  targetDurationMinutes: number;
-  phases: unknown;
-  isSharedWithTeam: boolean;
-  createdAt: Date;
-  updatedAt: Date;
-}): TrainingPlanDTO {
-  const phases = parsePhasesJson(p.phases);
-  const totalPlannedMinutes = phases.reduce(
-    (sum, ph) => sum + ph.durationMinutes,
+function mapBlock(b: PrismaBlockRow): TrainingBlockDTO {
+  const items = parseExerciseItemsJson(b.items);
+  const totalDurationMinutes = items.reduce(
+    (sum, item) => sum + item.durationMinutes,
     0
   );
+  return {
+    id: b.id,
+    clubId: b.clubId,
+    teamId: b.teamId,
+    scope: b.teamId === null ? "CLUB" : "TEAM",
+    ownerTeamName: b.team?.name ?? null,
+    title: b.title,
+    description: b.description,
+    phase: b.phase,
+    tags: b.tags,
+    items,
+    totalDurationMinutes,
+    aggregatedEquipment: aggregateEquipmentFromExercises(items),
+    createdAt: b.createdAt.toISOString(),
+    updatedAt: b.updatedAt.toISOString(),
+  };
+}
+
+function mapSessionNote(n: {
+  id: string;
+  trainingPlanId: string;
+  authorUserId: string;
+  authorName: string;
+  category: TrainingSessionNoteDTO["category"];
+  content: string;
+  isResolved: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+}): TrainingSessionNoteDTO {
+  return {
+    id: n.id,
+    trainingPlanId: n.trainingPlanId,
+    authorUserId: n.authorUserId,
+    authorName: n.authorName,
+    category: n.category,
+    content: n.content,
+    isResolved: n.isResolved,
+    createdAt: n.createdAt.toISOString(),
+    updatedAt: n.updatedAt.toISOString(),
+  };
+}
+
+function mapTrainingPlan(p: PrismaTrainingPlanRow): TrainingPlanDTO {
+  const blocks = normalizePlanBlocks(p.blocks, p.phases);
+  const phases = flattenBlocksToPhases(blocks);
+  const totalPlannedMinutes = computeBlocksTotalMinutes(blocks);
   return {
     id: p.id,
     clubId: p.clubId,
     teamId: p.teamId,
+    ownerTeamName: p.team?.name ?? null,
+    canEdit: true,
     eventId: p.eventId,
+    event: p.event
+      ? {
+          id: p.event.id,
+          title: p.event.title,
+          startAt: p.event.startAt.toISOString(),
+          endAt: p.event.endAt ? p.event.endAt.toISOString() : null,
+          venueName: p.event.venue?.name ?? null,
+          isCancelled: p.event.isCancelled,
+        }
+      : null,
+    sourceTemplateId: p.sourceTemplateId,
+    isTemplate: p.isTemplate,
+    scope: p.scope,
+    status: p.status,
     title: p.title,
     focus: p.focus,
+    tags: p.tags,
+    intensity: p.intensity,
+    hallSpace: p.hallSpace,
     targetDurationMinutes: p.targetDurationMinutes,
     totalPlannedMinutes,
+    blocks,
     phases,
+    aggregatedEquipment: aggregateTrainingEquipment(blocks),
     isSharedWithTeam: p.isSharedWithTeam,
+    sharedAt: p.sharedAt ? p.sharedAt.toISOString() : null,
+    teamNotice: p.teamNotice,
+    coachPrepNotes: p.coachPrepNotes,
+    updatedByName: p.updatedByName,
+    completedAt: p.completedAt ? p.completedAt.toISOString() : null,
+    sessionRating: p.sessionRating,
+    sessionNotes: p.sessionNotes.map(mapSessionNote),
     createdAt: p.createdAt.toISOString(),
     updatedAt: p.updatedAt.toISOString(),
   };
 }
 
 export class PrismaTrainingRepository implements TrainingRepository {
+  // Ebene 1: Drills
   async listDrills(clubId: string, teamId: string): Promise<DrillDTO[]> {
     const rows = await prisma.drill.findMany({
       where: {
         clubId,
         OR: [{ teamId: null }, { teamId }],
       },
+      include: DRILL_INCLUDE,
       orderBy: [{ phase: "asc" }, { title: "asc" }],
     });
-    return rows.map((d) => ({
-      id: d.id,
-      clubId: d.clubId,
-      teamId: d.teamId,
-      title: d.title,
-      description: d.description,
-      phase: d.phase,
-      durationMinutes: d.durationMinutes,
-      tags: d.tags,
-      equipment: d.equipment,
-      tacticPlayId: d.tacticPlayId,
-      createdAt: d.createdAt.toISOString(),
-    }));
+    return rows.map(mapDrill);
   }
 
   async findDrillById(drillId: string): Promise<DrillDTO | null> {
-    const d = await prisma.drill.findUnique({ where: { id: drillId } });
-    if (!d) return null;
-    return {
-      id: d.id,
-      clubId: d.clubId,
-      teamId: d.teamId,
-      title: d.title,
-      description: d.description,
-      phase: d.phase,
-      durationMinutes: d.durationMinutes,
-      tags: d.tags,
-      equipment: d.equipment,
-      tacticPlayId: d.tacticPlayId,
-      createdAt: d.createdAt.toISOString(),
-    };
+    const d = await prisma.drill.findUnique({
+      where: { id: drillId },
+      include: DRILL_INCLUDE,
+    });
+    return d ? mapDrill(d) : null;
   }
 
   async createDrill(
@@ -443,97 +576,432 @@ export class PrismaTrainingRepository implements TrainingRepository {
         clubId,
         teamId,
         createdByUserId: userId,
+        updatedByUserId: userId,
         title: input.title,
         description: input.description ?? null,
+        coachingPoints: input.coachingPoints ?? null,
+        variations: input.variations ?? null,
         phase: input.phase,
         durationMinutes: input.durationMinutes,
+        minPlayers: input.minPlayers ?? null,
+        maxPlayers: input.maxPlayers ?? null,
+        hallSpace: input.hallSpace ?? null,
+        intensity: input.intensity,
         tags: input.tags,
         equipment: input.equipment ?? null,
+        referenceUrl: input.referenceUrl ?? null,
+        tacticPlayId: input.tacticPlayId ?? null,
       },
+      include: DRILL_INCLUDE,
     });
-    return {
-      id: d.id,
-      clubId: d.clubId,
-      teamId: d.teamId,
-      title: d.title,
-      description: d.description,
-      phase: d.phase,
-      durationMinutes: d.durationMinutes,
-      tags: d.tags,
-      equipment: d.equipment,
-      tacticPlayId: d.tacticPlayId,
-      createdAt: d.createdAt.toISOString(),
-    };
+    return mapDrill(d);
+  }
+
+  async updateDrill(
+    drillId: string,
+    teamId: string | null | undefined,
+    userId: string,
+    input: UpdateDrillInput
+  ): Promise<DrillDTO> {
+    const d = await prisma.drill.update({
+      where: { id: drillId },
+      data: {
+        updatedByUserId: userId,
+        ...(teamId !== undefined ? { teamId } : {}),
+        ...(input.title !== undefined ? { title: input.title } : {}),
+        ...(input.description !== undefined
+          ? { description: input.description }
+          : {}),
+        ...(input.coachingPoints !== undefined
+          ? { coachingPoints: input.coachingPoints }
+          : {}),
+        ...(input.variations !== undefined
+          ? { variations: input.variations }
+          : {}),
+        ...(input.phase !== undefined ? { phase: input.phase } : {}),
+        ...(input.durationMinutes !== undefined
+          ? { durationMinutes: input.durationMinutes }
+          : {}),
+        ...(input.minPlayers !== undefined
+          ? { minPlayers: input.minPlayers }
+          : {}),
+        ...(input.maxPlayers !== undefined
+          ? { maxPlayers: input.maxPlayers }
+          : {}),
+        ...(input.hallSpace !== undefined
+          ? { hallSpace: input.hallSpace }
+          : {}),
+        ...(input.intensity !== undefined
+          ? { intensity: input.intensity }
+          : {}),
+        ...(input.tags !== undefined ? { tags: input.tags } : {}),
+        ...(input.equipment !== undefined
+          ? { equipment: input.equipment }
+          : {}),
+        ...(input.referenceUrl !== undefined
+          ? { referenceUrl: input.referenceUrl }
+          : {}),
+        ...(input.tacticPlayId !== undefined
+          ? { tacticPlayId: input.tacticPlayId }
+          : {}),
+      },
+      include: DRILL_INCLUDE,
+    });
+    return mapDrill(d);
   }
 
   async deleteDrill(drillId: string): Promise<void> {
     await prisma.drill.delete({ where: { id: drillId } });
   }
 
-  async listTrainingPlansByTeam(
-    teamId: string,
-    onlyShared: boolean
-  ): Promise<TrainingPlanDTO[]> {
-    const rows = await prisma.trainingPlan.findMany({
+  // Ebene 2: TrainingBlocks
+  async listBlocks(
+    clubId: string,
+    teamId: string
+  ): Promise<TrainingBlockDTO[]> {
+    const rows = await prisma.trainingBlock.findMany({
       where: {
-        teamId,
-        ...(onlyShared ? { isSharedWithTeam: true } : {}),
+        clubId,
+        OR: [{ teamId: null }, { teamId }],
       },
-      orderBy: { updatedAt: "desc" },
+      include: BLOCK_INCLUDE,
+      orderBy: [{ phase: "asc" }, { title: "asc" }],
+    });
+    return rows.map(mapBlock);
+  }
+
+  async findBlockById(blockId: string): Promise<TrainingBlockDTO | null> {
+    const b = await prisma.trainingBlock.findUnique({
+      where: { id: blockId },
+      include: BLOCK_INCLUDE,
+    });
+    return b ? mapBlock(b) : null;
+  }
+
+  async createBlock(
+    clubId: string,
+    teamId: string | null,
+    userId: string,
+    input: CreateTrainingBlockInput
+  ): Promise<TrainingBlockDTO> {
+    const b = await prisma.trainingBlock.create({
+      data: {
+        clubId,
+        teamId,
+        createdByUserId: userId,
+        updatedByUserId: userId,
+        title: input.title,
+        description: input.description ?? null,
+        phase: input.phase,
+        tags: input.tags,
+        items: input.items as unknown as Prisma.InputJsonValue,
+      },
+      include: BLOCK_INCLUDE,
+    });
+    return mapBlock(b);
+  }
+
+  async updateBlock(
+    blockId: string,
+    teamId: string | null | undefined,
+    userId: string,
+    input: UpdateTrainingBlockInput
+  ): Promise<TrainingBlockDTO> {
+    const b = await prisma.trainingBlock.update({
+      where: { id: blockId },
+      data: {
+        updatedByUserId: userId,
+        ...(teamId !== undefined ? { teamId } : {}),
+        ...(input.title !== undefined ? { title: input.title } : {}),
+        ...(input.description !== undefined
+          ? { description: input.description }
+          : {}),
+        ...(input.phase !== undefined ? { phase: input.phase } : {}),
+        ...(input.tags !== undefined ? { tags: input.tags } : {}),
+        ...(input.items !== undefined
+          ? { items: input.items as unknown as Prisma.InputJsonValue }
+          : {}),
+      },
+      include: BLOCK_INCLUDE,
+    });
+    return mapBlock(b);
+  }
+
+  async deleteBlock(blockId: string): Promise<void> {
+    await prisma.trainingBlock.delete({ where: { id: blockId } });
+  }
+
+  // Ebene 3: TrainingPlans (Templates & Event Sessions)
+  async listTrainingPlansByTeam(
+    clubId: string,
+    teamId: string,
+    options: {
+      onlyShared: boolean;
+      includeClubTemplates: boolean;
+      mode?: "all" | "templates" | "sessions";
+    }
+  ): Promise<TrainingPlanDTO[]> {
+    const mode = options.mode ?? "all";
+
+    let where: Prisma.TrainingPlanWhereInput;
+
+    if (mode === "templates") {
+      where = options.includeClubTemplates
+        ? {
+            clubId,
+            isTemplate: true,
+            OR: [{ teamId }, { scope: "CLUB" }],
+          }
+        : {
+            clubId,
+            teamId,
+            isTemplate: true,
+          };
+    } else if (mode === "sessions") {
+      where = {
+        clubId,
+        teamId,
+        isTemplate: false,
+        ...(options.onlyShared ? { isSharedWithTeam: true } : {}),
+      };
+    } else if (options.onlyShared) {
+      where = {
+        clubId,
+        teamId,
+        isTemplate: false,
+        isSharedWithTeam: true,
+      };
+    } else if (options.includeClubTemplates) {
+      where = {
+        clubId,
+        OR: [{ teamId }, { isTemplate: true, scope: "CLUB" }],
+      };
+    } else {
+      where = { clubId, teamId };
+    }
+
+    const rows = await prisma.trainingPlan.findMany({
+      where,
+      include: TRAINING_PLAN_INCLUDE,
+      orderBy: [{ updatedAt: "desc" }],
     });
     return rows.map(mapTrainingPlan);
   }
 
   async findTrainingPlanById(planId: string): Promise<TrainingPlanDTO | null> {
-    const row = await prisma.trainingPlan.findUnique({ where: { id: planId } });
+    const row = await prisma.trainingPlan.findUnique({
+      where: { id: planId },
+      include: TRAINING_PLAN_INCLUDE,
+    });
+    return row ? mapTrainingPlan(row) : null;
+  }
+
+  async findTrainingPlanByEventId(
+    eventId: string
+  ): Promise<TrainingPlanDTO | null> {
+    const row = await prisma.trainingPlan.findUnique({
+      where: { eventId },
+      include: TRAINING_PLAN_INCLUDE,
+    });
     return row ? mapTrainingPlan(row) : null;
   }
 
   async createTrainingPlan(
-    clubId: string,
-    teamId: string,
-    userId: string,
-    input: CreateTrainingPlanInput
+    input: CreateTrainingPlanRecordInput
   ): Promise<TrainingPlanDTO> {
     const row = await prisma.trainingPlan.create({
       data: {
-        clubId,
-        teamId,
-        createdByUserId: userId,
-        eventId: input.eventId ?? null,
+        clubId: input.clubId,
+        teamId: input.teamId,
+        createdByUserId: input.createdByUserId,
+        updatedByUserId: input.updatedByUserId,
+        updatedByName: input.updatedByName,
+        eventId: input.eventId,
+        sourceTemplateId: input.sourceTemplateId,
+        isTemplate: input.isTemplate,
+        scope: input.scope,
+        status: input.status,
         title: input.title,
-        focus: input.focus ?? null,
+        focus: input.focus,
+        tags: input.tags,
+        intensity: input.intensity,
+        hallSpace: input.hallSpace,
         targetDurationMinutes: input.targetDurationMinutes,
-        phases: input.phases,
+        blocks: input.blocks as unknown as Prisma.InputJsonValue,
+        phases: input.phases as unknown as Prisma.InputJsonValue,
         isSharedWithTeam: input.isSharedWithTeam,
+        sharedAt: input.sharedAt,
+        teamNotice: input.teamNotice,
+        coachPrepNotes: input.coachPrepNotes,
+        completedAt: input.completedAt,
+        sessionRating: input.sessionRating,
       },
+      include: TRAINING_PLAN_INCLUDE,
     });
     return mapTrainingPlan(row);
   }
 
   async updateTrainingPlan(
     planId: string,
-    input: UpdateTrainingPlanInput
+    input: UpdateTrainingPlanRecordInput
   ): Promise<TrainingPlanDTO> {
     const row = await prisma.trainingPlan.update({
       where: { id: planId },
       data: {
+        updatedByUserId: input.updatedByUserId,
+        updatedByName: input.updatedByName,
         ...(input.title !== undefined ? { title: input.title } : {}),
         ...(input.focus !== undefined ? { focus: input.focus } : {}),
         ...(input.eventId !== undefined ? { eventId: input.eventId } : {}),
+        ...(input.isTemplate !== undefined
+          ? { isTemplate: input.isTemplate }
+          : {}),
+        ...(input.scope !== undefined ? { scope: input.scope } : {}),
+        ...(input.status !== undefined ? { status: input.status } : {}),
+        ...(input.tags !== undefined ? { tags: input.tags } : {}),
+        ...(input.intensity !== undefined
+          ? { intensity: input.intensity }
+          : {}),
+        ...(input.hallSpace !== undefined
+          ? { hallSpace: input.hallSpace }
+          : {}),
         ...(input.targetDurationMinutes !== undefined
           ? { targetDurationMinutes: input.targetDurationMinutes }
           : {}),
-        ...(input.phases !== undefined ? { phases: input.phases } : {}),
+        ...(input.blocks !== undefined
+          ? { blocks: input.blocks as unknown as Prisma.InputJsonValue }
+          : {}),
+        ...(input.phases !== undefined
+          ? { phases: input.phases as unknown as Prisma.InputJsonValue }
+          : {}),
         ...(input.isSharedWithTeam !== undefined
           ? { isSharedWithTeam: input.isSharedWithTeam }
           : {}),
+        ...(input.sharedAt !== undefined ? { sharedAt: input.sharedAt } : {}),
+        ...(input.teamNotice !== undefined
+          ? { teamNotice: input.teamNotice }
+          : {}),
+        ...(input.coachPrepNotes !== undefined
+          ? { coachPrepNotes: input.coachPrepNotes }
+          : {}),
+        ...(input.completedAt !== undefined
+          ? { completedAt: input.completedAt }
+          : {}),
+        ...(input.sessionRating !== undefined
+          ? { sessionRating: input.sessionRating }
+          : {}),
       },
+      include: TRAINING_PLAN_INCLUDE,
     });
     return mapTrainingPlan(row);
   }
 
   async deleteTrainingPlan(planId: string): Promise<void> {
     await prisma.trainingPlan.delete({ where: { id: planId } });
+  }
+
+  // Nachbereitungs-Tagebuch (TrainingSessionNotes)
+  async createSessionNote(input: {
+    clubId: string;
+    teamId: string;
+    trainingPlanId: string;
+    authorUserId: string;
+    authorName: string;
+    data: CreateTrainingSessionNoteInput;
+  }): Promise<TrainingSessionNoteDTO> {
+    const row = await prisma.trainingSessionNote.create({
+      data: {
+        clubId: input.clubId,
+        teamId: input.teamId,
+        trainingPlanId: input.trainingPlanId,
+        authorUserId: input.authorUserId,
+        authorName: input.authorName,
+        category: input.data.category,
+        content: input.data.content,
+      },
+    });
+    return mapSessionNote(row);
+  }
+
+  async findSessionNoteById(noteId: string) {
+    const row = await prisma.trainingSessionNote.findUnique({
+      where: { id: noteId },
+    });
+    if (!row) return null;
+    return {
+      ...mapSessionNote(row),
+      clubId: row.clubId,
+      teamId: row.teamId,
+    };
+  }
+
+  async updateSessionNote(
+    noteId: string,
+    input: UpdateTrainingSessionNoteInput
+  ): Promise<TrainingSessionNoteDTO> {
+    const row = await prisma.trainingSessionNote.update({
+      where: { id: noteId },
+      data: {
+        ...(input.category !== undefined ? { category: input.category } : {}),
+        ...(input.content !== undefined ? { content: input.content } : {}),
+        ...(input.isResolved !== undefined
+          ? { isResolved: input.isResolved }
+          : {}),
+      },
+    });
+    return mapSessionNote(row);
+  }
+
+  async deleteSessionNote(noteId: string): Promise<void> {
+    await prisma.trainingSessionNote.delete({ where: { id: noteId } });
+  }
+
+  async listCarryOverNotesByTeam(
+    teamId: string,
+    options?: { excludePlanId?: string; limit?: number }
+  ): Promise<CarryOverNoteDTO[]> {
+    const recentCutoff = new Date(Date.now() - 21 * 24 * 60 * 60 * 1000);
+    const rows = await prisma.trainingSessionNote.findMany({
+      where: {
+        teamId,
+        isResolved: false,
+        ...(options?.excludePlanId
+          ? { trainingPlanId: { not: options.excludePlanId } }
+          : {}),
+        OR: [
+          { category: "NEXT_TIME" },
+          {
+            category: { in: ["SITUATION", "HEALTH_LOAD"] },
+            createdAt: { gte: recentCutoff },
+          },
+        ],
+      },
+      include: {
+        trainingPlan: {
+          select: {
+            title: true,
+            eventId: true,
+            event: {
+              select: {
+                title: true,
+                startAt: true,
+              },
+            },
+          },
+        },
+      },
+      orderBy: [{ createdAt: "desc" }],
+      take: options?.limit ?? 8,
+    });
+
+    return rows.map((r) => ({
+      ...mapSessionNote(r),
+      trainingPlanTitle: r.trainingPlan.title,
+      eventId: r.trainingPlan.eventId,
+      eventTitle: r.trainingPlan.event?.title ?? null,
+      eventStartAt: r.trainingPlan.event?.startAt
+        ? r.trainingPlan.event.startAt.toISOString()
+        : null,
+    }));
   }
 }

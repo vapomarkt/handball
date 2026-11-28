@@ -17,6 +17,10 @@ import {
   VenueDTO,
 } from "@/domain/schemas/event";
 import { RsvpStatus } from "@/domain/schemas/handball";
+import {
+  computeBlocksTotalMinutes,
+  normalizePlanBlocks,
+} from "@/domain/services/training-helpers";
 import { prisma } from "../db/prisma";
 
 function mapVenue(v: {
@@ -121,6 +125,20 @@ const EVENT_INCLUDE = {
       jerseySet: { select: JERSEY_SET_SUMMARY_SELECT },
     },
   },
+  trainingPlan: {
+    select: {
+      id: true,
+      title: true,
+      focus: true,
+      status: true,
+      isSharedWithTeam: true,
+      teamNotice: true,
+      targetDurationMinutes: true,
+      blocks: true,
+      phases: true,
+      _count: { select: { sessionNotes: true } },
+    },
+  },
   attendances: {
     include: {
       member: {
@@ -155,6 +173,23 @@ type PrismaEventWithRelations = NonNullable<
 >;
 
 function mapEvent(ev: PrismaEventWithRelations): EventEntity {
+  const tp = ev.trainingPlan;
+  const trainingSummary = tp
+    ? {
+        planId: tp.id,
+        title: tp.title,
+        focus: tp.focus,
+        status: tp.status,
+        isSharedWithTeam: tp.isSharedWithTeam,
+        totalPlannedMinutes: computeBlocksTotalMinutes(
+          normalizePlanBlocks(tp.blocks, tp.phases)
+        ),
+        targetDurationMinutes: tp.targetDurationMinutes,
+        teamNotice: tp.teamNotice,
+        notesCount: tp._count.sessionNotes,
+      }
+    : null;
+
   return {
     id: ev.id,
     clubId: ev.clubId,
@@ -172,6 +207,7 @@ function mapEvent(ev: PrismaEventWithRelations): EventEntity {
     requireDeclineReason: ev.requireDeclineReason,
     isCancelled: ev.isCancelled,
     matchDetails: ev.matchDetails ? mapMatchDetails(ev.matchDetails) : null,
+    trainingSummary,
     attendances: ev.attendances.map((a) => ({
       id: a.id,
       eventId: a.eventId,

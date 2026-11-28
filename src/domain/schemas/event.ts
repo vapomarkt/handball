@@ -2,6 +2,7 @@ import { z } from "zod";
 import { parseGermanDateToIso } from "../date-time";
 import { RsvpStatus, RsvpStatusSchema } from "./handball";
 import type { JerseySetSummaryDTO } from "./jersey-set";
+import type { EventTrainingSummaryDTO } from "./training";
 
 export const ResinPolicySchema = z.enum([
   "RESIN_ALLOWED",
@@ -544,6 +545,7 @@ export interface EventEntity {
   requireDeclineReason: boolean;
   isCancelled: boolean;
   matchDetails: MatchDetailsDTO | null;
+  trainingSummary?: EventTrainingSummaryDTO | null;
   attendances: EventAttendanceEntity[];
 }
 
@@ -564,6 +566,7 @@ export interface EventDTO {
   requireDeclineReason: boolean;
   isCancelled: boolean;
   matchDetails: MatchDetailsDTO | null;
+  trainingSummary?: EventTrainingSummaryDTO | null;
   attendances: EventAttendanceResponseDTO[];
   summary: {
     accepted: number;

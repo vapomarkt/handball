@@ -125,39 +125,47 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     );
   }
 
+  const desktopNavLinkClass = (active: boolean) =>
+    cn(
+      "flex items-center gap-3 rounded-lg px-3 py-1.5 text-sm font-semibold transition-colors",
+      active
+        ? "bg-primary/12 text-primary"
+        : "text-muted-foreground hover:bg-muted hover:text-foreground"
+    );
+
   return (
-    <div className="flex min-h-screen w-full flex-col overflow-x-clip md:flex-row bg-background">
-      {/* Desktop / Tablet Sidebar */}
-      <aside className="hidden md:flex md:w-64 md:flex-col md:fixed md:inset-y-0 border-r border-border bg-card">
-        <div className="flex h-15 items-center justify-between px-4 border-b border-border">
+    <div className="flex min-h-screen w-full flex-col md:flex-row bg-background">
+      {/* Desktop / Tablet Sidebar – fest im Viewport verankert, kompakt genug für alle Elemente ohne Scrollen */}
+      <aside className="hidden md:fixed md:top-0 md:bottom-0 md:left-0 md:z-30 md:flex md:h-dvh md:w-64 md:flex-col border-r border-border bg-card">
+        <div className="flex h-13 shrink-0 items-center justify-between px-4 border-b border-border">
           <Link href="/dashboard">
             <BrandLogo size="sm" />
           </Link>
-          <ThemeToggle />
+          <ThemeToggle className="h-8 w-8" />
         </div>
 
         {/* Kompakter Team-Switcher (Dropdown inkl. 'Weitere Mannschaft' für Staff/Admin) */}
         {selectableTeams.length > 0 && activeTeam && (
           <div
             data-tour-id="team-switcher"
-            className="p-3 border-b border-border"
+            className="shrink-0 px-3 py-2 border-b border-border"
           >
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <button
                   type="button"
                   aria-label="Aktive Mannschaft wechseln"
-                  className="flex w-full items-center gap-2.5 rounded-xl border border-border bg-background/60 px-2.5 py-2 text-left transition-colors hover:bg-muted/70 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="flex w-full items-center gap-2.5 rounded-xl border border-border bg-background/60 px-2.5 py-1.5 text-left transition-colors hover:bg-muted/70 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   {activeTeam.clubLogoUrl ? (
                     /* eslint-disable-next-line @next/next/no-img-element */
                     <img
                       src={activeTeam.clubLogoUrl}
                       alt={`Vereinslogo ${activeTeam.clubName}`}
-                      className="h-8 w-8 shrink-0 rounded-full object-contain bg-white p-0.5 border border-border"
+                      className="h-7 w-7 shrink-0 rounded-full object-contain bg-white p-0.5 border border-border"
                     />
                   ) : (
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/12 text-xs font-bold text-primary">
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/12 text-xs font-bold text-primary">
                       {activeTeam.teamName.slice(0, 2).toUpperCase()}
                     </span>
                   )}
@@ -165,7 +173,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     <p className="truncate text-sm font-bold leading-tight text-foreground">
                       {activeTeam.teamName}
                     </p>
-                    <p className="truncate text-xs text-muted-foreground">
+                    <p className="truncate text-xs leading-tight text-muted-foreground">
                       {activeTeam.clubName} · {formatMemberRoles(activeTeam.roles)}
                     </p>
                   </div>
@@ -212,10 +220,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         {/* Hauptnavigation – klar gruppiert */}
         <nav
-          className="flex-1 overflow-y-auto p-3 space-y-5"
+          className="min-h-0 flex-1 overflow-y-auto px-2.5 py-2 space-y-2.5"
           aria-label="Hauptnavigation"
         >
-          <div className="space-y-1">
+          <div className="space-y-0.5">
             {PRIMARY_MOBILE_TABS.map((item) => {
               const Icon = item.icon;
               const active =
@@ -225,12 +233,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   key={item.href}
                   href={item.href}
                   data-tour-id={item.tourId}
-                  className={cn(
-                    "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-semibold transition-colors",
-                    active
-                      ? "bg-primary/12 text-primary"
-                      : "text-muted-foreground hover:bg-muted hover:text-foreground"
-                  )}
+                  className={desktopNavLinkClass(active)}
                 >
                   <Icon className="h-4 w-4 shrink-0" />
                   <span>{item.label}</span>
@@ -241,11 +244,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <Link
               href="/kasse"
               data-tour-id="nav-kasse"
-              className={cn(
-                "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-semibold transition-colors",
+              className={desktopNavLinkClass(
                 pathname === "/kasse" || pathname.startsWith("/kasse/")
-                  ? "bg-primary/12 text-primary"
-                  : "text-muted-foreground hover:bg-muted hover:text-foreground"
               )}
             >
               <Megaphone className="h-4 w-4 shrink-0" />
@@ -253,19 +253,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </Link>
           </div>
 
-          <div className="space-y-1 border-t border-border pt-3">
-            <p className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+          <div className="space-y-0.5 border-t border-border pt-2.5">
+            <p className="px-3 pb-0.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
               {isStaff ? "Trainer & Verein" : "Team-Wissen"}
             </p>
             {isCoachingStaff && (
               <Link
                 href="/training"
                 data-tour-id="nav-training"
-                className={cn(
-                  "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-semibold transition-colors",
+                className={desktopNavLinkClass(
                   pathname === "/training" || pathname.startsWith("/training/")
-                    ? "bg-primary/12 text-primary"
-                    : "text-muted-foreground hover:bg-muted hover:text-foreground"
                 )}
               >
                 <Dumbbell className="h-4 w-4 shrink-0" />
@@ -275,11 +272,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <Link
               href="/taktik"
               data-tour-id="nav-taktik"
-              className={cn(
-                "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-semibold transition-colors",
+              className={desktopNavLinkClass(
                 pathname === "/taktik" || pathname.startsWith("/taktik/")
-                  ? "bg-primary/12 text-primary"
-                  : "text-muted-foreground hover:bg-muted hover:text-foreground"
               )}
             >
               <Waypoints className="h-4 w-4 shrink-0" />
@@ -290,12 +284,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <Link
                 href="/verwaltung"
                 data-tour-id="nav-verwaltung"
-                className={cn(
-                  "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-semibold transition-colors",
+                className={desktopNavLinkClass(
                   pathname === "/verwaltung" ||
                     pathname.startsWith("/verwaltung/")
-                    ? "bg-primary/12 text-primary"
-                    : "text-muted-foreground hover:bg-muted hover:text-foreground"
                 )}
               >
                 <Settings className="h-4 w-4 shrink-0" />
@@ -307,13 +298,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         {/* User Footer */}
         {me && (
-          <div className="border-t border-border p-3">
+          <div className="shrink-0 border-t border-border px-2.5 py-2">
             <div className="flex items-center justify-between gap-1">
               <Link
                 href="/profil"
                 data-tour-id="nav-profil"
                 className={cn(
-                  "flex items-center gap-2.5 min-w-0 flex-1 rounded-lg px-2 py-1.5 transition-colors",
+                  "flex items-center gap-2.5 min-w-0 flex-1 rounded-lg px-2 py-1 transition-colors",
                   pathname === "/profil"
                     ? "bg-primary/12 text-primary"
                     : "hover:bg-muted"
@@ -328,10 +319,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   decorative
                 />
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-semibold text-foreground">
+                  <p className="truncate text-sm font-semibold leading-tight text-foreground">
                     {me.user.name}
                   </p>
-                  <p className="truncate text-xs text-muted-foreground">
+                  <p className="truncate text-xs leading-tight text-muted-foreground">
                     Profil &amp; Sicherheit
                   </p>
                 </div>
@@ -342,7 +333,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     type="button"
                     variant="ghost"
                     size="icon"
-                    className="h-9 w-9"
+                    className="h-8 w-8 shrink-0"
                     aria-label="Konto-Optionen"
                   >
                     <MoreHorizontal className="h-4 w-4" />
@@ -463,7 +454,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 min-w-0 w-full md:pl-64 pb-20 md:pb-8">
+      <main className="flex-1 min-w-0 w-full overflow-x-clip md:pl-64 pb-20 md:pb-8">
         <div className="mx-auto w-full min-w-0 max-w-5xl px-3.5 py-4 sm:px-6 sm:py-6 lg:px-8">
           {children}
         </div>

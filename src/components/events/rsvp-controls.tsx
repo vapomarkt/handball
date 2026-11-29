@@ -14,6 +14,7 @@ import {
 } from "@/domain/schemas/event";
 import type { RsvpStatus } from "@/domain/schemas/handball";
 import { isEventRsvpLocked } from "@/domain/services/player-dashboard";
+import { trackMatomoEvent } from "@/lib/analytics/matomo-client";
 import { cn } from "@/lib/utils";
 
 interface RsvpControlsProps {
@@ -97,6 +98,11 @@ export function RsvpControls({
         setError(data?.error?.message || "Rückmeldung fehlgeschlagen.");
         return;
       }
+      trackMatomoEvent({
+        category: "Engagement",
+        action: "rsvp_updated",
+        name: status,
+      });
       setShowDeclineBox(false);
       onUpdated(data?.attendance as EventAttendanceResponseDTO | undefined);
     } catch {

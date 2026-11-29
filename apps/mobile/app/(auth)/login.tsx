@@ -14,6 +14,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Button, Card, Muted } from "../../src/components/ui";
 import { authClient } from "../../src/lib/auth-client";
+import { trackMobileEvent } from "../../src/lib/matomo";
 import { queryClient } from "../../src/lib/query-client";
 import { colors, radius, spacing } from "../../src/theme";
 
@@ -44,6 +45,7 @@ export default function LoginScreen() {
       setError(signInError.message ?? "Anmeldung fehlgeschlagen.");
       return;
     }
+    trackMobileEvent({ category: "Auth", action: "login", name: "password" });
     queryClient.clear();
   }
 
@@ -90,6 +92,7 @@ export default function LoginScreen() {
       );
       return;
     }
+    trackMobileEvent({ category: "Auth", action: "login", name: "otp" });
     queryClient.clear();
   }
 

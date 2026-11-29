@@ -1,5 +1,7 @@
+import { Suspense } from "react";
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import { MatomoLoader } from "@/components/analytics/matomo-loader";
 import { BRANDING } from "@/config/branding";
 import { ThemeProvider } from "@/components/providers/theme-provider";
 import "./globals.css";
@@ -79,6 +81,9 @@ export default function RootLayout({
     >
       <body className="min-h-full flex flex-col overflow-x-clip bg-background text-foreground">
         <ThemeProvider>{children}</ThemeProvider>
+        <Suspense fallback={null}>
+          <MatomoLoader />
+        </Suspense>
       </body>
     </html>
   );

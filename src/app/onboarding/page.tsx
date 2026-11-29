@@ -59,6 +59,7 @@ import type {
 import { SeasonCatalogDTO } from "@/domain/schemas/season-catalog";
 import { normalizeInviteLookup } from "@/domain/services/invite-service";
 import { useSession } from "@/infrastructure/auth/auth-client";
+import { trackMatomoEvent } from "@/lib/analytics/matomo-client";
 import { cn } from "@/lib/utils";
 
 type WizardStep = 1 | 2 | 3;
@@ -404,6 +405,12 @@ export default function OnboardingPage() {
       const hasLeagueLink = Boolean(
         selectedHvnbTeam || data.leagueLink?.leagueGroupTeamId
       );
+
+      trackMatomoEvent({
+        category: "Onboarding",
+        action: "setup_completed",
+        name: hasLeagueLink ? "with_league" : "without_league",
+      });
 
       setRosterPreview(null);
       setRosterImportResult(null);

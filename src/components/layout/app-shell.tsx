@@ -51,6 +51,7 @@ import {
   isStaffMember,
 } from "@/domain/schemas/handball";
 import { signOut } from "@/infrastructure/auth/auth-client";
+import { trackMatomoEvent } from "@/lib/analytics/matomo-client";
 import { cn } from "@/lib/utils";
 import { ThemeToggle } from "./theme-toggle";
 
@@ -108,8 +109,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     (route) => pathname === route || pathname.startsWith(`${route}/`)
   );
 
+  function handleSelectTeam(teamId: string) {
+    if (teamId !== activeTeam?.teamId) {
+      trackMatomoEvent({
+        category: "Navigation",
+        action: "team_switched",
+      });
+    }
+    setActiveTeamId(teamId);
+  }
+
   async function handleLogout() {
     setMoreOpen(false);
+    trackMatomoEvent({ category: "Auth", action: "logout" });
     await signOut();
     router.replace("/login");
   }
@@ -187,7 +199,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   return (
                     <DropdownMenuItem
                       key={t.teamId}
-                      onSelect={() => setActiveTeamId(t.teamId)}
+                      onSelect={() => handleSelectTeam(t.teamId)}
                       className="justify-between"
                     >
                       <div className="min-w-0">
@@ -398,7 +410,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 return (
                   <DropdownMenuItem
                     key={t.teamId}
-                    onSelect={() => setActiveTeamId(t.teamId)}
+                    onSelect={() => handleSelectTeam(t.teamId)}
                     className="justify-between"
                   >
                     <div className="min-w-0">

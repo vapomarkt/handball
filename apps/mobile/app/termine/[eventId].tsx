@@ -43,6 +43,7 @@ import {
 } from "../../src/components/ui";
 import { useActiveTeam } from "../../src/lib/active-team";
 import { api } from "../../src/lib/api";
+import { trackMobileEvent } from "../../src/lib/matomo";
 import { queryClient, queryKeys } from "../../src/lib/query-client";
 import { colors, radius, spacing } from "../../src/theme";
 
@@ -101,7 +102,12 @@ export default function EventDetailScreen() {
         declineReason:
           status === "DECLINED" ? declineReason || undefined : undefined,
       }),
-    onSuccess: () => {
+    onSuccess: (_data, status) => {
+      trackMobileEvent({
+        category: "Engagement",
+        action: "rsvp_updated",
+        name: status,
+      });
       void queryClient.invalidateQueries({
         queryKey: queryKeys.event(teamId, eventId),
       });

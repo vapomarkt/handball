@@ -29,6 +29,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { normalizeInviteLookup } from "@/domain/services/invite-service";
 import { authClient, signIn } from "@/infrastructure/auth/auth-client";
+import { trackMatomoEvent } from "@/lib/analytics/matomo-client";
 import { cn } from "@/lib/utils";
 
 const DEMO_ACCOUNTS = [
@@ -98,10 +99,14 @@ function LoginForm() {
     return () => clearTimeout(timer);
   }, [resendCooldown]);
 
-  const finishLogin = useCallback(() => {
-    router.push(nextUrl);
-    router.refresh();
-  }, [router, nextUrl]);
+  const finishLogin = useCallback(
+    (method: "password" | "otp" | "passkey") => {
+      trackMatomoEvent({ category: "Auth", action: "login", name: method });
+      router.push(nextUrl);
+      router.refresh();
+    },
+    [router, nextUrl]
+  );
 
   async function handlePasswordSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -123,7 +128,7 @@ function LoginForm() {
         return;
       }
 
-      finishLogin();
+      finishLogin("password");
     } catch {
       setError("Netzwerkfehler bei der Anmeldung.");
     } finally {
@@ -190,7 +195,7 @@ function LoginForm() {
           return;
         }
 
-        finishLogin();
+        finishLogin("otp");
       } catch {
         setError("Netzwerkfehler bei der PIN-Prüfung.");
       } finally {
@@ -255,7 +260,7 @@ function LoginForm() {
         );
         return;
       }
-      finishLogin();
+      finishLogin("passkey");
     } catch {
       setError(
         "Passkey-Abfrage abgebrochen. Du kannst dich alternativ per Login-PIN oder Passwort anmelden."

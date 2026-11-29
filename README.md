@@ -51,6 +51,7 @@ Betrieb wie VapoMarkt: Images werden auf dem Server aus dem exakten Commit gebau
    ```bash
    curl -i https://throwoff.app/api/health
    ```
+5. Optional Matomo-Webanalyse (bestehende Hetzner-Instanz `https://analytics.vapomarkt.de`, cookieless wie VapoMarkt) aktivieren – siehe [`docs/MATOMO_ANALYTICS.md`](docs/MATOMO_ANALYTICS.md).
 
 ---
 

@@ -42,6 +42,7 @@ import {
   type ThrowingHand,
 } from "@/domain/schemas/handball";
 import type { InvitePreviewDTO } from "@/domain/schemas/invite";
+import { trackMatomoEvent } from "@/lib/analytics/matomo-client";
 import {
   authClient,
   signIn,
@@ -189,9 +190,16 @@ function InviteClaimContent() {
           localStorage.setItem("throwoff_active_team_id", data.teamId);
         }
 
+        const claimedRole = (data.role ?? preview?.role ?? "PLAYER") as MemberRole;
+        trackMatomoEvent({
+          category: "Onboarding",
+          action: "invite_claimed",
+          name: claimedRole,
+        });
+
         setClaimed({
           teamId: data.teamId,
-          role: (data.role ?? preview?.role ?? "PLAYER") as MemberRole,
+          role: claimedRole,
           roles: Array.isArray(data.roles)
             ? (data.roles as MemberRole[])
             : preview?.roles,

@@ -28,6 +28,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { normalizeInviteLookup } from "@/domain/services/invite-service";
 import { authClient, signUp } from "@/infrastructure/auth/auth-client";
+import { trackMatomoEvent } from "@/lib/analytics/matomo-client";
 import { cn } from "@/lib/utils";
 
 type StartPath = "choose" | "create";
@@ -100,6 +101,11 @@ function RegisterForm() {
         return;
       }
 
+      trackMatomoEvent({
+        category: "Auth",
+        action: "register",
+        name: "password",
+      });
       router.push(nextUrl);
       router.refresh();
     } catch {
@@ -173,6 +179,11 @@ function RegisterForm() {
           await authClient.updateUser({ name: name.trim() }).catch(() => {});
         }
 
+        trackMatomoEvent({
+          category: "Auth",
+          action: "register",
+          name: "otp",
+        });
         router.push(nextUrl);
         router.refresh();
       } catch {

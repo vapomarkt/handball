@@ -39,4 +39,6 @@ export {
   type InviteShareTextParams,
 } from "../../../src/domain/services/invite-service";
 export * from "../../../src/domain/schemas/calendar";
+export * from "../../../src/domain/services/matomo-analytics";
+
 

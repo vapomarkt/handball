@@ -1,4 +1,8 @@
 import {
+  CalendarSyncTriggerPort,
+  NOOP_CALENDAR_SYNC_TRIGGER,
+} from "../adapters/calendar-repositories";
+import {
   LeagueProviderRegistry,
   ProviderMatchResultSnapshot,
 } from "../adapters/league-data-provider";
@@ -49,7 +53,8 @@ export class LeagueSyncService {
     private readonly leagueSync: LeagueSyncRepository,
     private readonly fetchText: FetchTextFn,
     private readonly leagueDirectory?: LeagueDirectoryRepository,
-    providerRegistry?: LeagueProviderRegistry
+    providerRegistry?: LeagueProviderRegistry,
+    private readonly calendarSyncTrigger: CalendarSyncTriggerPort = NOOP_CALENDAR_SYNC_TRIGGER
   ) {
     if (providerRegistry) {
       this.providerRegistry = providerRegistry;
@@ -604,6 +609,42 @@ export class LeagueSyncService {
         changes.push(log);
         updatedCount += 1;
         if (action.scoreSyncUpdate?.applyToDisplayed) resultsUpdatedCount += 1;
+      }
+    }
+
+    if (createdCount > 0 || updatedCount > 0) {
+      await this.calendarSyncTrigger.notifyTeamChanged(source.teamId);
+      const nowMs = Date.now();
+      const shortNoticeWindowMs = 24 * 60 * 60 * 1000;
+      for (const change of changes) {
+        if (
+          !change.eventId ||
+          (change.changeType !== "CANCELLED" &&
+            change.changeType !== "RESCHEDULED" &&
+            change.changeType !== "VENUE_CHANGED")
+        ) {
+          continue;
+        }
+        const relevantMs = Math.min(
+          change.oldStartAt
+            ? new Date(change.oldStartAt).getTime()
+            : Number.POSITIVE_INFINITY,
+          change.newStartAt
+            ? new Date(change.newStartAt).getTime()
+            : Number.POSITIVE_INFINITY
+        );
+        const diff = relevantMs - nowMs;
+        if (diff >= -60 * 60 * 1000 && diff <= shortNoticeWindowMs) {
+          await this.calendarSyncTrigger.notifyShortNoticeEventChange({
+            eventId: change.eventId,
+            teamId: source.teamId,
+            changeKind: change.changeType,
+            oldStartAt: change.oldStartAt,
+            newStartAt: change.newStartAt,
+            oldVenueName: change.oldVenueName,
+            newVenueName: change.newVenueName,
+          });
+        }
       }
     }
 

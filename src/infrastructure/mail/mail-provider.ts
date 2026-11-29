@@ -1,10 +1,17 @@
 import nodemailer from "nodemailer";
 
+export interface MailAttachment {
+  filename: string;
+  content: string;
+  contentType: string;
+}
+
 export interface MailMessage {
   to: string;
   subject: string;
   text: string;
   html: string;
+  attachments?: MailAttachment[];
 }
 
 export interface MailProvider {
@@ -98,6 +105,15 @@ class SmtpMailProvider implements MailProvider {
       subject: message.subject,
       text: message.text,
       html: message.html,
+      ...(message.attachments?.length
+        ? {
+            attachments: message.attachments.map((att) => ({
+              filename: att.filename,
+              content: att.content,
+              contentType: att.contentType,
+            })),
+          }
+        : {}),
     });
   }
 }
@@ -123,6 +139,15 @@ class ResendMailProvider implements MailProvider {
         subject: message.subject,
         text: message.text,
         html: message.html,
+        ...(message.attachments?.length
+          ? {
+              attachments: message.attachments.map((att) => ({
+                filename: att.filename,
+                content: Buffer.from(att.content, "utf-8").toString("base64"),
+                content_type: att.contentType,
+              })),
+            }
+          : {}),
       }),
       signal: AbortSignal.timeout(15_000),
     });
@@ -140,11 +165,15 @@ class ConsoleMailProvider implements MailProvider {
   readonly kind = "console" as const;
 
   async send(message: MailMessage): Promise<void> {
+    const attachmentLine = message.attachments?.length
+      ? `Anhänge: ${message.attachments.map((a) => `${a.filename} (${a.contentType})`).join(", ")}`
+      : null;
     console.info(
       [
         "==================================================",
         `[ThrowOff Mail · Console-Fallback] An: ${message.to}`,
         `Betreff: ${message.subject}`,
+        ...(attachmentLine ? [attachmentLine] : []),
         "--------------------------------------------------",
         message.text,
         "==================================================",

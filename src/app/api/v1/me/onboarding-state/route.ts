@@ -18,6 +18,7 @@ function mapRow(
   row: {
     profilePromptDismissed: boolean;
     passkeyPromptDismissed: boolean;
+    calendarPromptDismissed: boolean;
     tourDisabled: boolean;
     tourCompletedRoles: string[];
     tourLastCompletedAt: Date | null;
@@ -32,6 +33,7 @@ function mapRow(
   return {
     profilePromptDismissed: row.profilePromptDismissed,
     passkeyPromptDismissed: row.passkeyPromptDismissed,
+    calendarPromptDismissed: row.calendarPromptDismissed,
     tourDisabled: row.tourDisabled,
     tourCompletedRoles: validRoles,
     tourLastCompletedAt: row.tourLastCompletedAt
@@ -79,6 +81,7 @@ export async function PATCH(request: Request) {
         userId: viewer.userId,
         profilePromptDismissed: next.profilePromptDismissed,
         passkeyPromptDismissed: next.passkeyPromptDismissed,
+        calendarPromptDismissed: next.calendarPromptDismissed,
         tourDisabled: next.tourDisabled,
         tourCompletedRoles: next.tourCompletedRoles,
         tourLastCompletedAt: next.tourLastCompletedAt
@@ -91,6 +94,7 @@ export async function PATCH(request: Request) {
       update: {
         profilePromptDismissed: next.profilePromptDismissed,
         passkeyPromptDismissed: next.passkeyPromptDismissed,
+        calendarPromptDismissed: next.calendarPromptDismissed,
         tourDisabled: next.tourDisabled,
         tourCompletedRoles: next.tourCompletedRoles,
         tourLastCompletedAt: next.tourLastCompletedAt

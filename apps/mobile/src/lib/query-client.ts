@@ -71,4 +71,5 @@ export const queryKeys = {
   teamDuties: (clubId: string, teamId: string) =>
     ["clubs", clubId, "duties", teamId] as const,
   matchdays: (clubId: string) => ["clubs", clubId, "matchdays"] as const,
+  calendar: ["me", "calendar"] as const,
 };

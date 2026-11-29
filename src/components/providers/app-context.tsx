@@ -97,6 +97,11 @@ export interface MePayload {
   };
   onboardingState?: UserOnboardingStateDTO;
   authMethods?: AuthMethodsSummaryDTO;
+  calendarSummary?: {
+    hasActiveCalendar: boolean;
+    activeOAuthCount: number;
+    feedActive: boolean;
+  };
   memberships: MeMembership[];
   adminClubTeams: Array<{
     id: string;

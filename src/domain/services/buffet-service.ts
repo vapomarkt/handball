@@ -1,4 +1,8 @@
 import type { BuffetRepository } from "../adapters/buffet-repository";
+import {
+  CalendarSyncTriggerPort,
+  NOOP_CALENDAR_SYNC_TRIGGER,
+} from "../adapters/calendar-repositories";
 import type { EventRepository } from "../adapters/event-repositories";
 import type { CashboxRepository } from "../adapters/m5-repositories";
 import type { MemberRepository, TeamRepository } from "../adapters/repositories";
@@ -68,7 +72,8 @@ export class BuffetService {
     private readonly events: EventRepository,
     private readonly members: MemberRepository,
     private readonly buffets: BuffetRepository,
-    private readonly cashbox: CashboxRepository
+    private readonly cashbox: CashboxRepository,
+    private readonly calendarSyncTrigger: CalendarSyncTriggerPort = NOOP_CALENDAR_SYNC_TRIGGER
   ) {}
 
   // ==========================================================================
@@ -744,7 +749,7 @@ export class BuffetService {
     }
 
     const viewerMemberIds = getViewerMemberIdsForTeam(viewer, ctx.teamId);
-    return this.buffets.addContribution(
+    const updatedBuffet = await this.buffets.addContribution(
       itemId,
       {
         contributorUserId,
@@ -757,6 +762,12 @@ export class BuffetService {
       viewerMemberIds,
       perms
     );
+    await this.calendarSyncTrigger.notifyUsersChanged(
+      [viewer.userId, contributorUserId].filter((id): id is string =>
+        Boolean(id)
+      )
+    );
+    return updatedBuffet;
   }
 
   async updateContribution(
@@ -804,13 +815,19 @@ export class BuffetService {
       }
     }
 
-    return this.buffets.updateContribution(
+    const updatedBuffet = await this.buffets.updateContribution(
       contributionId,
       parsed.data,
       viewer.userId,
       viewerMemberIds,
       perms
     );
+    await this.calendarSyncTrigger.notifyUsersChanged(
+      [viewer.userId, ctx.contributorUserId].filter((id): id is string =>
+        Boolean(id)
+      )
+    );
+    return updatedBuffet;
   }
 
   async deleteContribution(
@@ -836,12 +853,18 @@ export class BuffetService {
       );
     }
 
-    return this.buffets.deleteContribution(
+    const updatedBuffet = await this.buffets.deleteContribution(
       contributionId,
       viewer.userId,
       viewerMemberIds,
       perms
     );
+    await this.calendarSyncTrigger.notifyUsersChanged(
+      [viewer.userId, ctx.contributorUserId].filter((id): id is string =>
+        Boolean(id)
+      )
+    );
+    return updatedBuffet;
   }
 
   // ==========================================================================

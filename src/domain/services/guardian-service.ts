@@ -1,4 +1,8 @@
 import {
+  CalendarSyncTriggerPort,
+  NOOP_CALENDAR_SYNC_TRIGGER,
+} from "../adapters/calendar-repositories";
+import {
   GuardianRepository,
   MemberRepository,
   TeamRepository,
@@ -21,7 +25,8 @@ export class GuardianService {
     private readonly teams: TeamRepository,
     private readonly members: MemberRepository,
     private readonly guardians: GuardianRepository,
-    private readonly users: UserLookupRepository
+    private readonly users: UserLookupRepository,
+    private readonly calendarSyncTrigger: CalendarSyncTriggerPort = NOOP_CALENDAR_SYNC_TRIGGER
   ) {}
 
   async listMyLinkedChildren(viewer: ViewerContext): Promise<GuardianLinkDTO[]> {
@@ -122,11 +127,13 @@ export class GuardianService {
       });
     }
 
-    return this.guardians.create({
+    const created = await this.guardians.create({
       guardianUserId: guardianUser.id,
       childMemberId: child.id,
       relationship: parsed.data.relationship,
     });
+    await this.calendarSyncTrigger.notifyUsersChanged([guardianUser.id]);
+    return created;
   }
 
   async unlinkGuardian(
@@ -144,5 +151,6 @@ export class GuardianService {
       );
     }
     await this.guardians.delete(linkId);
+    await this.calendarSyncTrigger.notifyUsersChanged([link.guardianUserId]);
   }
 }

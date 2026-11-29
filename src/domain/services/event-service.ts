@@ -1,4 +1,8 @@
 import {
+  CalendarSyncTriggerPort,
+  NOOP_CALENDAR_SYNC_TRIGGER,
+} from "../adapters/calendar-repositories";
+import {
   EventRepository,
   VenueRepository,
 } from "../adapters/event-repositories";
@@ -113,13 +117,21 @@ function projectEventDTO(
   };
 }
 
+const SHORT_NOTICE_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+function isWithinShortNoticeWindow(startAt: Date, now = new Date()): boolean {
+  const diff = startAt.getTime() - now.getTime();
+  return diff >= -60 * 60 * 1000 && diff <= SHORT_NOTICE_WINDOW_MS;
+}
+
 export class EventService {
   constructor(
     private readonly teams: TeamRepository,
     private readonly members: MemberRepository,
     private readonly venues: VenueRepository,
     private readonly events: EventRepository,
-    private readonly jerseySets?: JerseySetRepository
+    private readonly jerseySets?: JerseySetRepository,
+    private readonly calendarSyncTrigger: CalendarSyncTriggerPort = NOOP_CALENDAR_SYNC_TRIGGER
   ) {}
 
   async listEvents(
@@ -233,6 +245,8 @@ export class EventService {
         : undefined,
     });
 
+    await this.calendarSyncTrigger.notifyTeamChanged(team.id);
+
     const roster = await this.members.findByTeamId(teamId);
     const playerCount = roster.filter((m) => hasMemberRole(m, "PLAYER")).length;
     return projectEventDTO(viewer, created, playerCount);
@@ -303,6 +317,8 @@ export class EventService {
       }))
     );
 
+    await this.calendarSyncTrigger.notifyTeamChanged(team.id);
+
     const roster = await this.members.findByTeamId(teamId);
     const playerCount = roster.filter((m) => hasMemberRole(m, "PLAYER")).length;
     return {
@@ -336,6 +352,39 @@ export class EventService {
     }
 
     const updated = await this.events.update(eventId, parsed.data);
+    await this.calendarSyncTrigger.notifyTeamChanged(teamId);
+
+    const shortNotice =
+      isWithinShortNoticeWindow(existing.startAt) ||
+      isWithinShortNoticeWindow(updated.startAt);
+    if (shortNotice) {
+      if (!existing.isCancelled && updated.isCancelled) {
+        await this.calendarSyncTrigger.notifyShortNoticeEventChange({
+          eventId: updated.id,
+          teamId,
+          changeKind: "CANCELLED",
+          oldStartAt: existing.startAt.toISOString(),
+          newStartAt: updated.startAt.toISOString(),
+        });
+      } else if (existing.startAt.getTime() !== updated.startAt.getTime()) {
+        await this.calendarSyncTrigger.notifyShortNoticeEventChange({
+          eventId: updated.id,
+          teamId,
+          changeKind: "RESCHEDULED",
+          oldStartAt: existing.startAt.toISOString(),
+          newStartAt: updated.startAt.toISOString(),
+        });
+      } else if (existing.venueId !== updated.venueId) {
+        await this.calendarSyncTrigger.notifyShortNoticeEventChange({
+          eventId: updated.id,
+          teamId,
+          changeKind: "VENUE_CHANGED",
+          oldVenueName: existing.venue?.name ?? null,
+          newVenueName: updated.venue?.name ?? null,
+        });
+      }
+    }
+
     const roster = await this.members.findByTeamId(teamId);
     const playerCount = roster.filter((m) => hasMemberRole(m, "PLAYER")).length;
     return projectEventDTO(viewer, updated, playerCount);
@@ -354,6 +403,7 @@ export class EventService {
       throw DomainError.forbidden("Keine Berechtigung zum Löschen.");
     }
     await this.events.delete(eventId);
+    await this.calendarSyncTrigger.notifyTeamChanged(teamId);
   }
 
   async submitRsvp(
@@ -425,6 +475,12 @@ export class EventService {
       declineReason: isDeclined ? (parsed.data.declineReason ?? null) : null,
       respondedByUserId: viewer.userId,
     });
+
+    const affectedUserIds = [viewer.userId];
+    if (member.userId && member.userId !== viewer.userId) {
+      affectedUserIds.push(member.userId);
+    }
+    await this.calendarSyncTrigger.notifyUsersChanged(affectedUserIds);
 
     return projectEventAttendanceDTO(viewer, saved);
   }
@@ -547,7 +603,12 @@ export class EventService {
       }
     }
 
-    return this.events.upsertMatchDetails(event.id, updatePayload);
+    const updatedMatch = await this.events.upsertMatchDetails(
+      event.id,
+      updatePayload
+    );
+    await this.calendarSyncTrigger.notifyTeamChanged(teamId);
+    return updatedMatch;
   }
 
   async getAttendanceStats(

@@ -1,5 +1,7 @@
 import { LeagueProviderRegistry } from "@/domain/adapters/league-data-provider";
 import { BuffetService } from "@/domain/services/buffet-service";
+import { CalendarService } from "@/domain/services/calendar-service";
+import { CalendarSyncService } from "@/domain/services/calendar-sync-service";
 import { CarpoolService } from "@/domain/services/carpool-service";
 import { CashboxService } from "@/domain/services/cashbox-service";
 import { ClubService } from "@/domain/services/club-service";
@@ -27,7 +29,11 @@ import { TacticService } from "@/domain/services/tactic-service";
 import { TrainingService } from "@/domain/services/training-service";
 import { UserAvatarService } from "@/domain/services/user-avatar-service";
 import { VenueService } from "@/domain/services/venue-service";
+import { createDefaultCalendarProviderRegistry } from "../calendar/calendar-provider-registry";
+import { PgBossCalendarSyncTrigger } from "../calendar/calendar-sync-trigger";
 import { Handball360HttpClient } from "../leagues/handball360-http-client";
+import { PrismaBuffetRepository } from "../repositories/prisma-buffet-repository";
+import { PrismaCalendarRepository } from "../repositories/prisma-calendar-repository";
 import {
   PrismaEventRepository,
   PrismaVenueRepository,
@@ -47,7 +53,6 @@ import {
   PrismaScoutingRepository,
   PrismaTacticRepository,
 } from "../repositories/prisma-m4-repositories";
-import { PrismaBuffetRepository } from "../repositories/prisma-buffet-repository";
 import {
   PrismaCashboxRepository,
   PrismaCommunityRepository,
@@ -62,6 +67,13 @@ import {
   PrismaUserLookupRepository,
 } from "../repositories/prisma-repositories";
 import { PrismaSeasonCatalogRepository } from "../repositories/prisma-season-catalog-repository";
+import {
+  decryptSecret,
+  encryptSecret,
+  generateOpaqueToken,
+  generatePkcePair,
+  hashToken,
+} from "../security/secret-box";
 
 const clubRepo = new PrismaClubRepository();
 const teamRepo = new PrismaTeamRepository();
@@ -85,6 +97,17 @@ const scoutingRepo = new PrismaScoutingRepository();
 const communityRepo = new PrismaCommunityRepository();
 const cashboxRepo = new PrismaCashboxRepository();
 const buffetRepo = new PrismaBuffetRepository();
+const calendarRepo = new PrismaCalendarRepository();
+
+const calendarCrypto = {
+  encryptSecret,
+  decryptSecret,
+  generateOpaqueToken,
+  hashToken,
+  generatePkcePair,
+};
+const calendarProviderRegistry = createDefaultCalendarProviderRegistry();
+const calendarSyncTrigger = new PgBossCalendarSyncTrigger(calendarRepo);
 
 async function fetchUrlText(url: string): Promise<string> {
   const res = await fetch(url, {
@@ -112,7 +135,8 @@ const leagueSyncService = new LeagueSyncService(
   leagueSyncRepo,
   fetchUrlText,
   leagueDirectoryRepo,
-  leagueProviderRegistry
+  leagueProviderRegistry,
+  calendarSyncTrigger
 );
 
 let clubServiceRef: ClubService | null = null;
@@ -162,14 +186,16 @@ export const services = {
     memberRepo,
     leagueDirectoryRepo,
     leagueSyncRepo,
-    fetchUrlText
+    fetchUrlText,
+    calendarSyncTrigger
   ),
   invite: new InviteService(teamRepo, memberRepo, inviteRepo, guardianRepo),
   guardian: new GuardianService(
     teamRepo,
     memberRepo,
     guardianRepo,
-    userLookupRepo
+    userLookupRepo,
+    calendarSyncTrigger
   ),
   venue: new VenueService(venueRepo),
   jerseySet: new JerseySetService(jerseySetRepo, teamRepo),
@@ -178,11 +204,18 @@ export const services = {
     memberRepo,
     venueRepo,
     eventRepo,
-    jerseySetRepo
+    jerseySetRepo,
+    calendarSyncTrigger
   ),
   leagueSync: leagueSyncService,
   carpool: new CarpoolService(eventRepo, memberRepo, carpoolRepo),
-  duty: new DutyService(teamRepo, memberRepo, dutyRepo, jerseySetRepo),
+  duty: new DutyService(
+    teamRepo,
+    memberRepo,
+    dutyRepo,
+    jerseySetRepo,
+    calendarSyncTrigger
+  ),
   training: new TrainingService(teamRepo, trainingRepo, eventRepo),
   tactics: new TacticService(teamRepo, tacticRepo),
   scouting: new ScoutingService(
@@ -198,6 +231,19 @@ export const services = {
     eventRepo,
     memberRepo,
     buffetRepo,
-    cashboxRepo
+    cashboxRepo,
+    calendarSyncTrigger
+  ),
+  calendar: new CalendarService(
+    calendarRepo,
+    teamRepo,
+    calendarCrypto,
+    calendarProviderRegistry,
+    calendarSyncTrigger
+  ),
+  calendarSync: new CalendarSyncService(
+    calendarRepo,
+    calendarCrypto,
+    calendarProviderRegistry
   ),
 };

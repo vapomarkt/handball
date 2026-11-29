@@ -59,6 +59,12 @@ export interface MeGuardianLinkDTO extends GuardianLinkDTO {
   childPrimaryPosition?: HandballPosition | null;
 }
 
+export interface CalendarSummaryDTO {
+  hasActiveCalendar: boolean;
+  activeOAuthCount: number;
+  feedActive: boolean;
+}
+
 export interface MePayloadDTO {
   user: {
     id: string;
@@ -68,6 +74,7 @@ export interface MePayloadDTO {
   };
   onboardingState?: UserOnboardingStateDTO;
   authMethods?: AuthMethodsSummaryDTO;
+  calendarSummary?: CalendarSummaryDTO;
   memberships: MeMembershipDTO[];
   adminClubTeams: Array<TeamSummaryDTO & { club: ClubSummaryDTO }>;
   guardianLinks: MeGuardianLinkDTO[];

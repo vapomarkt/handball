@@ -212,6 +212,8 @@ export function applyOnboardingStatePatch(
       patch.profilePromptDismissed ?? current.profilePromptDismissed,
     passkeyPromptDismissed:
       patch.passkeyPromptDismissed ?? current.passkeyPromptDismissed,
+    calendarPromptDismissed:
+      patch.calendarPromptDismissed ?? current.calendarPromptDismissed,
     tourDisabled,
     tourCompletedRoles,
     tourLastCompletedAt,

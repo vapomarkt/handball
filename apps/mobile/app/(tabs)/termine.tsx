@@ -80,8 +80,14 @@ export default function TermineScreen() {
           style={[styles.filterPill, showPast && styles.filterPillActive]}
         >
           <Text style={[styles.filterText, showPast && styles.filterTextActive]}>
-            Alle inkl. Vergangene
+            Alle
           </Text>
+        </Pressable>
+        <Pressable
+          onPress={() => router.push("/kalender-sync")}
+          style={[styles.filterPill, { marginLeft: "auto" }]}
+        >
+          <Text style={styles.filterText}>📅 Kalender</Text>
         </Pressable>
       </View>
 

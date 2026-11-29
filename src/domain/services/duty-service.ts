@@ -1,3 +1,7 @@
+import {
+  CalendarSyncTriggerPort,
+  NOOP_CALENDAR_SYNC_TRIGGER,
+} from "../adapters/calendar-repositories";
 import { JerseySetRepository } from "../adapters/jersey-set-repository";
 import { DutyRepository } from "../adapters/m3-repositories";
 import { MemberRepository, TeamRepository } from "../adapters/repositories";
@@ -30,7 +34,8 @@ export class DutyService {
     private readonly teams: TeamRepository,
     private readonly members: MemberRepository,
     private readonly duties: DutyRepository,
-    private readonly jerseySets?: JerseySetRepository
+    private readonly jerseySets?: JerseySetRepository,
+    private readonly calendarSyncTrigger: CalendarSyncTriggerPort = NOOP_CALENDAR_SYNC_TRIGGER
   ) {}
 
   async listMatchdays(
@@ -129,7 +134,15 @@ export class DutyService {
     if (!allowed) {
       throw DomainError.forbidden("Keine Berechtigung zum Löschen dieses Dienstes.");
     }
+    const affectedUserIds = duty.assignments
+      .map((a) => a.assignedMemberUserId)
+      .filter((id): id is string => Boolean(id));
     await this.duties.deleteDuty(dutyId);
+    if (affectedUserIds.length > 0) {
+      await this.calendarSyncTrigger.notifyUsersChanged(affectedUserIds);
+    } else if (duty.teamId) {
+      await this.calendarSyncTrigger.notifyTeamChanged(duty.teamId);
+    }
   }
 
   async claimSlot(
@@ -190,19 +203,22 @@ export class DutyService {
 
     // Falls es einen OPEN-Placeholder gibt, aktualisieren, sonst neu anlegen
     const openPlaceholder = duty.assignments.find((a) => a.status === "OPEN");
-    if (openPlaceholder) {
-      return this.duties.updateAssignment(openPlaceholder.id, {
-        assignedMemberId: member.id,
-        status: "ASSIGNED",
-        swapNote: null,
-      });
-    }
+    const saved = openPlaceholder
+      ? await this.duties.updateAssignment(openPlaceholder.id, {
+          assignedMemberId: member.id,
+          status: "ASSIGNED",
+          swapNote: null,
+        })
+      : await this.duties.createAssignment({
+          dutyId: duty.id,
+          assignedMemberId: member.id,
+          status: "ASSIGNED",
+        });
 
-    return this.duties.createAssignment({
-      dutyId: duty.id,
-      assignedMemberId: member.id,
-      status: "ASSIGNED",
-    });
+    const userIds = [viewer.userId];
+    if (member.userId) userIds.push(member.userId);
+    await this.calendarSyncTrigger.notifyUsersChanged(userIds);
+    return saved;
   }
 
   async handleSwap(
@@ -245,20 +261,32 @@ export class DutyService {
           "Ein bereits erledigter Dienst kann nicht mehr getauscht werden."
         );
       }
-      return this.duties.updateAssignment(assignmentId, {
+      const updated = await this.duties.updateAssignment(assignmentId, {
         status: "SWAP_REQUESTED",
         swapNote: parsed.data.swapNote ?? null,
       });
+      await this.calendarSyncTrigger.notifyUsersChanged(
+        [viewer.userId, assignment.assignedMemberUserId].filter(
+          (id): id is string => Boolean(id)
+        )
+      );
+      return updated;
     }
 
     if (parsed.data.action === "CANCEL_SWAP") {
       if (!isOwner && !isStaff) {
         throw DomainError.forbidden("Keine Berechtigung.");
       }
-      return this.duties.updateAssignment(assignmentId, {
+      const updated = await this.duties.updateAssignment(assignmentId, {
         status: "ASSIGNED",
         swapNote: null,
       });
+      await this.calendarSyncTrigger.notifyUsersChanged(
+        [viewer.userId, assignment.assignedMemberUserId].filter(
+          (id): id is string => Boolean(id)
+        )
+      );
+      return updated;
     }
 
     // ACCEPT_SWAP: anderes Mitglied übernimmt den Tausch-Slot!
@@ -295,11 +323,19 @@ export class DutyService {
       );
     }
 
-    return this.duties.updateAssignment(assignmentId, {
+    const updated = await this.duties.updateAssignment(assignmentId, {
       assignedMemberId: replacement.id,
       status: "ASSIGNED",
       swapNote: null,
     });
+    await this.calendarSyncTrigger.notifyUsersChanged(
+      [
+        viewer.userId,
+        assignment.assignedMemberUserId,
+        replacement.userId,
+      ].filter((id): id is string => Boolean(id))
+    );
+    return updated;
   }
 
   async completeAssignment(
@@ -322,11 +358,17 @@ export class DutyService {
       );
     }
 
-    return this.duties.updateAssignment(assignmentId, {
+    const updated = await this.duties.updateAssignment(assignmentId, {
       status: "COMPLETED",
       completedAt: new Date(),
       swapNote: null,
     });
+    if (assignment.assignedMemberUserId) {
+      await this.calendarSyncTrigger.notifyUsersChanged([
+        assignment.assignedMemberUserId,
+      ]);
+    }
+    return updated;
   }
 
   async getTeamWorkHours(

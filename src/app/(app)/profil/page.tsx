@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
+  CalendarSync,
   CheckCircle2,
   Fingerprint,
   HelpCircle,
@@ -19,6 +20,7 @@ import {
   detectFriendlyDeviceName,
   isPasskeySupported,
 } from "@/components/auth/passkey-setup-card";
+import { CalendarSyncDialog } from "@/components/calendar/calendar-sync-dialog";
 import { QuickProfileForm } from "@/components/onboarding/quick-profile-form";
 import { AvatarUploadSection } from "@/components/profile/avatar-upload-section";
 import { useAppContext } from "@/components/providers/app-context";
@@ -39,6 +41,7 @@ import { UserAvatar } from "@/components/ui/user-avatar";
 import { formatGermanDate } from "@/domain/date-time";
 import {
   formatMemberRoles,
+  isStaffMember,
   MEMBER_ROLE_DESCRIPTIONS,
   MEMBER_ROLE_LABELS,
 } from "@/domain/schemas/handball";
@@ -68,6 +71,7 @@ export default function ProfilePage() {
     "profile"
   );
   const [profileNotice, setProfileNotice] = useState<string | null>(null);
+  const [calendarSyncOpen, setCalendarSyncOpen] = useState(false);
 
   // Passkeys
   const [passkeySupported, setPasskeySupported] = useState(false);
@@ -719,6 +723,58 @@ export default function ProfilePage() {
         </CardContent>
       </Card>
       )}
+
+      {/* Kompakte Karte: Kalender-Synchronisation */}
+      {profileTab === "profile" && (
+        <Card>
+          <CardHeader>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <CalendarSync className="h-5 w-5 text-primary" />
+                <CardTitle className="text-lg">
+                  Kalender-Synchronisation
+                </CardTitle>
+              </div>
+              <Badge
+                variant={
+                  me.calendarSummary?.hasActiveCalendar ? "fit" : "outline"
+                }
+              >
+                {me.calendarSummary?.activeOAuthCount
+                  ? "Echtzeit aktiv"
+                  : me.calendarSummary?.feedActive
+                    ? "Abo aktiv"
+                    : "Nicht verbunden"}
+              </Badge>
+            </div>
+            <CardDescription>
+              Verbinde Trainings, Spiele, Treffpunkte &amp; deine Dienste mit
+              Apple Kalender, Google Kalender oder Microsoft / Outlook.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setCalendarSyncOpen(true)}
+            >
+              <CalendarSync className="h-4 w-4 text-primary" />
+              {me.calendarSummary?.hasActiveCalendar
+                ? "Kalender verwalten"
+                : "Kalender verbinden"}
+            </Button>
+          </CardContent>
+        </Card>
+      )}
+
+      <CalendarSyncDialog
+        open={calendarSyncOpen}
+        onOpenChange={setCalendarSyncOpen}
+        teamId={activeTeam.teamId}
+        teamName={activeTeam.teamName}
+        isStaff={isStaffMember(activeTeam)}
+        onChanged={refreshMe}
+      />
     </div>
   );
 }

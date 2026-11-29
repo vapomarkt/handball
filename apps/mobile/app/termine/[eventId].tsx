@@ -1,9 +1,13 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
+  buildGoogleSingleEventUrl,
+  buildOutlookSingleEventUrl,
   computeTrainingSchedule,
   formatDepartureTime,
+  formatGermanTime,
   formatMatchScore,
   formatOfficialMatchScore,
+  GERMAN_TIME_ZONE,
   getMatchOutcome,
   hasOfficialScoreDiscrepancy,
   isCoachingStaffMember,
@@ -13,9 +17,11 @@ import {
   type RsvpStatus,
   type TrainingNoteCategory,
 } from "@throwoff/shared";
-import { useLocalSearchParams } from "expo-router";
+import * as Linking from "expo-linking";
+import { router, useLocalSearchParams } from "expo-router";
 import React, { useMemo, useState } from "react";
 import {
+  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -206,6 +212,64 @@ export default function EventDetailScreen() {
             </View>
           ) : null}
           {event.description ? <Body>{event.description}</Body> : null}
+          <Button
+            label="In Kalender speichern"
+            variant="secondary"
+            onPress={() => {
+              const start = new Date(event.startAt);
+              const meeting = event.meetingAt ? new Date(event.meetingAt) : null;
+              const useMeeting = Boolean(
+                meeting && meeting.getTime() < start.getTime()
+              );
+              const calStart = useMeeting ? meeting! : start;
+              const defaultMin =
+                event.type === "TOURNAMENT"
+                  ? 240
+                  : event.type === "CLUB_EVENT"
+                    ? 120
+                    : 90;
+              const calEnd = event.endAt
+                ? new Date(event.endAt)
+                : new Date(start.getTime() + defaultMin * 60_000);
+              const startDe = formatGermanTime(start, {
+                timeZone: GERMAN_TIME_ZONE,
+              });
+              const entry = {
+                title: useMeeting
+                  ? `${event.title} (${event.type === "MATCH" ? "Anwurf" : "Beginn"} ${startDe})`
+                  : event.title,
+                description: event.description ?? "",
+                location: event.venue
+                  ? [event.venue.name, event.venue.address]
+                      .filter(Boolean)
+                      .join(", ")
+                  : null,
+                startAt: calStart,
+                endAt:
+                  calEnd.getTime() > calStart.getTime()
+                    ? calEnd
+                    : new Date(calStart.getTime() + 60 * 60_000),
+              };
+
+              Alert.alert("In Kalender speichern", "Wie möchtest du diesen Termin übernehmen?", [
+                {
+                  text: "Google Kalender",
+                  onPress: () =>
+                    void Linking.openURL(buildGoogleSingleEventUrl(entry)),
+                },
+                {
+                  text: "Outlook",
+                  onPress: () =>
+                    void Linking.openURL(buildOutlookSingleEventUrl(entry)),
+                },
+                {
+                  text: "Alle Termine dauerhaft verbinden",
+                  onPress: () => router.push("/kalender-sync"),
+                },
+                { text: "Abbrechen", style: "cancel" },
+              ]);
+            }}
+          />
         </Card>
 
         {activeMemberId && !event.isCancelled ? (

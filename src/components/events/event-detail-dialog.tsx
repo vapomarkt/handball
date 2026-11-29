@@ -48,6 +48,7 @@ import {
 } from "@/domain/schemas/jersey-set";
 import type { TeamMemberResponseDTO } from "@/domain/schemas/member";
 import { BuffetSection } from "@/components/buffet/buffet-section";
+import { AddToCalendarButton } from "@/components/calendar/add-to-calendar-button";
 import { useAppContext } from "@/components/providers/app-context";
 import { EventTrainingSection } from "@/components/training/event-training-section";
 import { CarpoolSection } from "./carpool-section";
@@ -347,15 +348,20 @@ export function EventDetailDialog({
               <ResinBadge policy={event.venue.resinPolicy} />
             )}
           </div>
-          <DialogTitle>{event.title}</DialogTitle>
-          <DialogDescription>
-            {formatDateTime(event.startAt)}
-            {event.meetingAt
-              ? ` · Treffpunkt: ${formatGermanTime(event.meetingAt, {
-                  includeUhr: true,
-                })}`
-              : ""}
-          </DialogDescription>
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="space-y-1 min-w-0">
+              <DialogTitle>{event.title}</DialogTitle>
+              <DialogDescription>
+                {formatDateTime(event.startAt)}
+                {event.meetingAt
+                  ? ` · Treffpunkt: ${formatGermanTime(event.meetingAt, {
+                      includeUhr: true,
+                    })}`
+                  : ""}
+              </DialogDescription>
+            </div>
+            <AddToCalendarButton teamId={teamId} event={event} />
+          </div>
         </DialogHeader>
 
         <div className="space-y-5">

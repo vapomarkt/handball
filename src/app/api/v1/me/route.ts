@@ -16,6 +16,7 @@ function toOnboardingStateDTO(
   row: {
     profilePromptDismissed: boolean;
     passkeyPromptDismissed: boolean;
+    calendarPromptDismissed: boolean;
     tourDisabled: boolean;
     tourCompletedRoles: string[];
     tourLastCompletedAt: Date | null;
@@ -30,6 +31,7 @@ function toOnboardingStateDTO(
   return {
     profilePromptDismissed: row.profilePromptDismissed,
     passkeyPromptDismissed: row.passkeyPromptDismissed,
+    calendarPromptDismissed: row.calendarPromptDismissed,
     tourDisabled: row.tourDisabled,
     tourCompletedRoles: validRoles,
     tourLastCompletedAt: row.tourLastCompletedAt
@@ -51,6 +53,8 @@ export async function GET(request: Request) {
       onboardingRow,
       credentialAccount,
       passkeyCount,
+      calendarSettingsRow,
+      activeCalendarConnectionCount,
     ] = await Promise.all([
       prisma.teamMember.findMany({
         where: { userId: viewer.userId },
@@ -94,6 +98,13 @@ export async function GET(request: Request) {
       }),
       prisma.passkey.count({
         where: { userId: viewer.userId },
+      }),
+      prisma.userCalendarSettings.findUnique({
+        where: { userId: viewer.userId },
+        select: { feedLastAccessedAt: true },
+      }),
+      prisma.externalCalendarConnection.count({
+        where: { userId: viewer.userId, status: "ACTIVE" },
       }),
     ]);
 
@@ -162,6 +173,13 @@ export async function GET(request: Request) {
       authMethods: {
         hasPassword: Boolean(credentialAccount),
         passkeyCount,
+      },
+      calendarSummary: {
+        hasActiveCalendar:
+          activeCalendarConnectionCount > 0 ||
+          Boolean(calendarSettingsRow?.feedLastAccessedAt),
+        activeOAuthCount: activeCalendarConnectionCount,
+        feedActive: Boolean(calendarSettingsRow?.feedLastAccessedAt),
       },
       memberships: memberships.map((m) => {
         const roles = normalizeMemberRoles({

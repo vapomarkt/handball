@@ -5,6 +5,7 @@ import { optionalPhoneSchema } from "./phone";
 export interface UserOnboardingStateDTO {
   profilePromptDismissed: boolean;
   passkeyPromptDismissed: boolean;
+  calendarPromptDismissed: boolean;
   tourDisabled: boolean;
   tourCompletedRoles: MemberRole[];
   tourLastCompletedAt: string | null;
@@ -14,6 +15,7 @@ export interface UserOnboardingStateDTO {
 export const DEFAULT_ONBOARDING_STATE: UserOnboardingStateDTO = {
   profilePromptDismissed: false,
   passkeyPromptDismissed: false,
+  calendarPromptDismissed: false,
   tourDisabled: false,
   tourCompletedRoles: [],
   tourLastCompletedAt: null,
@@ -28,6 +30,7 @@ export interface AuthMethodsSummaryDTO {
 export const UpdateOnboardingStateSchema = z.object({
   profilePromptDismissed: z.boolean().optional(),
   passkeyPromptDismissed: z.boolean().optional(),
+  calendarPromptDismissed: z.boolean().optional(),
   tourDisabled: z.boolean().optional(),
   completeTourForRole: MemberRoleSchema.optional(),
   resetTour: z.boolean().optional(),

@@ -282,8 +282,11 @@ model User {
   onboardingState UserOnboardingState?
   teamMembers     TeamMember[]
   guardianLinks   GuardianLink[]       @relation("GuardianUser")
-  createdInvites  TeamInvite[]         @relation("InviteCreator")
-  pushDevices     PushDevice[]
+  createdInvites      TeamInvite[]                 @relation("InviteCreator")
+  pushDevices         PushDevice[]
+  calendarSettings    UserCalendarSettings?
+  calendarConnections ExternalCalendarConnection[]
+  calendarOAuthStates CalendarOAuthState[]
 
   @@map("user")
 }
@@ -357,9 +360,10 @@ model UserOnboardingState {
   id                     String    @id @default(cuid())
   userId                 String    @unique
   user                   User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  profilePromptDismissed Boolean   @default(false)
-  passkeyPromptDismissed Boolean   @default(false)
-  tourDisabled           Boolean   @default(false)
+  profilePromptDismissed  Boolean   @default(false)
+  passkeyPromptDismissed  Boolean   @default(false)
+  calendarPromptDismissed Boolean   @default(false)
+  tourDisabled            Boolean   @default(false)
   tourCompletedRoles     String[]  @default([])
   tourLastCompletedAt    DateTime?
   onboardingCompletedAt  DateTime?
@@ -409,6 +413,7 @@ model Club {
   jerseySets          JerseySet[]
   buffetTemplates     BuffetTemplate[]
   eventBuffets        EventBuffet[]
+  teamCalendarFeeds   TeamCalendarFeed[]
 
   @@map("club")
 }
@@ -473,6 +478,7 @@ model Team {
   jerseySets          JerseySet[]
   buffetTemplates     BuffetTemplate[]
   eventBuffets        EventBuffet[]
+  calendarFeed        TeamCalendarFeed?
 
   @@unique([clubId, seasonId, name])
   @@index([clubId])
@@ -1538,3 +1544,124 @@ model BuffetContribution {
   @@index([contributorMemberId])
   @@map("buffet_contribution")
 }
+
+// ============================================================================
+// Kalender-Integration: Persönliche & Team-iCal-Feeds + OAuth-Echtzeit-Sync
+// ============================================================================
+
+enum ExternalCalendarProvider {
+  GOOGLE
+  MICROSOFT
+}
+
+enum ExternalCalendarConnectionStatus {
+  ACTIVE
+  REAUTH_REQUIRED
+  ERROR
+  DISCONNECTED
+}
+
+model UserCalendarSettings {
+  id                      String    @id @default(cuid())
+  userId                  String    @unique
+  user                    User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  feedTokenHash           String    @unique
+  feedTokenEncrypted      String
+  selectedTeamIds         String[]  @default([])
+  includeTraining         Boolean   @default(true)
+  includeMatch            Boolean   @default(true)
+  includeTournament       Boolean   @default(true)
+  includeClubEvent        Boolean   @default(true)
+  includeDuties           Boolean   @default(true)
+  includeBuffetNotes      Boolean   @default(true)
+  blockFromMeetingTime    Boolean   @default(true)
+  hideDeclinedEvents      Boolean   @default(true)
+  reminderMinutes         Int?
+  emailShortNoticeChanges Boolean   @default(true)
+  feedLastAccessedAt      DateTime?
+  feedAccessCount         Int       @default(0)
+  feedRotatedAt           DateTime?
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+
+  @@map("user_calendar_settings")
+}
+
+model TeamCalendarFeed {
+  id                   String    @id @default(cuid())
+  clubId               String
+  club                 Club      @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  teamId               String    @unique
+  team                 Team      @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  isEnabled            Boolean   @default(false)
+  feedTokenHash        String    @unique
+  feedTokenEncrypted   String
+  includeTraining      Boolean   @default(false)
+  includeMatch         Boolean   @default(true)
+  includeTournament    Boolean   @default(true)
+  includeClubEvent     Boolean   @default(true)
+  blockFromMeetingTime Boolean   @default(false)
+  lastAccessedAt       DateTime?
+  createdByUserId      String
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  @@index([clubId])
+  @@map("team_calendar_feed")
+}
+
+model ExternalCalendarConnection {
+  id                    String                           @id @default(cuid())
+  userId                String
+  user                  User                             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  provider              ExternalCalendarProvider
+  status                ExternalCalendarConnectionStatus @default(ACTIVE)
+  externalAccountEmail  String?
+  externalCalendarId    String?
+  externalCalendarName  String                           @default("ThrowOff")
+  accessTokenEncrypted  String
+  refreshTokenEncrypted String?
+  tokenExpiresAt        DateTime?
+  grantedScopes         String?
+  lastSyncedAt          DateTime?
+  lastSyncError         String?
+  consecutiveErrors     Int                              @default(0)
+  createdAt             DateTime                         @default(now())
+  updatedAt             DateTime                         @updatedAt
+
+  mappings ExternalCalendarEventMapping[]
+
+  @@unique([userId, provider])
+  @@index([status])
+  @@map("external_calendar_connection")
+}
+
+model ExternalCalendarEventMapping {
+  id              String                     @id @default(cuid())
+  connectionId    String
+  connection      ExternalCalendarConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  sourceKey       String
+  externalEventId String
+  contentHash     String
+  lastSyncedAt    DateTime                   @default(now())
+
+  @@unique([connectionId, sourceKey])
+  @@index([connectionId])
+  @@map("external_calendar_event_mapping")
+}
+
+model CalendarOAuthState {
+  id                    String                   @id @default(cuid())
+  stateHash             String                   @unique
+  userId                String
+  user                  User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  provider              ExternalCalendarProvider
+  codeVerifierEncrypted String
+  returnTarget          String                   @default("web")
+  expiresAt             DateTime
+  createdAt             DateTime                 @default(now())
+
+  @@index([expiresAt])
+  @@map("calendar_oauth_state")
+}
+

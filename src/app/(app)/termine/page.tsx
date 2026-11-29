@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import {
   BarChart3,
   Calendar,
+  CalendarSync,
   ChevronRight,
   Clock,
   ExternalLink,
@@ -16,7 +17,9 @@ import {
   RefreshCw,
   Trash2,
   Users,
+  X,
 } from "lucide-react";
+import { CalendarSyncDialog } from "@/components/calendar/calendar-sync-dialog";
 import { EventDetailDialog } from "@/components/events/event-detail-dialog";
 import { EventFormDialog } from "@/components/events/event-form-dialog";
 import { LeagueSyncPanel } from "@/components/events/league-sync-panel";
@@ -96,11 +99,14 @@ function formatTime(iso: string) {
 }
 
 function TerminePageContent() {
-  const { me, activeTeam, refreshMe } = useAppContext();
+  const { me, activeTeam, onboardingState, updateOnboardingState, refreshMe } =
+    useAppContext();
   const router = useRouter();
   const searchParams = useSearchParams();
   const eventIdFromUrl = searchParams.get("eventId");
   const actionFromUrl = searchParams.get("action");
+  const calendarConnectedParam = searchParams.get("calendarConnected");
+  const calendarErrorParam = searchParams.get("calendarError");
 
   const [tab, setTab] = useState<ActiveTab>("events");
   const [typeFilter, setTypeFilter] = useState<"ALL" | EventType>("ALL");
@@ -118,12 +124,22 @@ function TerminePageContent() {
   const [roster, setRoster] = useState<TeamMemberResponseDTO[]>([]);
   const [stats, setStats] = useState<MemberAttendanceStatDTO[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(() => calendarErrorParam);
   const [syncingResults, setSyncingResults] = useState(false);
-  const [syncFeedback, setSyncFeedback] = useState<string | null>(null);
+  const [syncFeedback, setSyncFeedback] = useState<string | null>(() => {
+    if (!calendarConnectedParam) return null;
+    const label =
+      calendarConnectedParam === "google"
+        ? "Google Kalender"
+        : calendarConnectedParam === "microsoft"
+          ? "Microsoft / Outlook"
+          : "Dein Kalender";
+    return `${label} wurde erfolgreich verbunden – deine Termine erscheinen im eigenen „ThrowOff“-Kalender.`;
+  });
 
   // Dialogs
   const [eventFormOpen, setEventFormOpen] = useState(false);
+  const [calendarSyncOpen, setCalendarSyncOpen] = useState(false);
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   const [venueFormOpen, setVenueFormOpen] = useState(false);
   const [editingVenue, setEditingVenue] = useState<VenueDTO | null>(null);
@@ -375,7 +391,21 @@ function TerminePageContent() {
     if (res.ok) await loadAll();
   }
 
+  useEffect(() => {
+    if (!calendarConnectedParam && !calendarErrorParam) return;
+    if (calendarConnectedParam) {
+      void refreshMe();
+    }
+    router.replace("/termine", { scroll: false });
+  }, [calendarConnectedParam, calendarErrorParam, refreshMe, router]);
+
   if (!activeTeam || !me) return null;
+
+  const hasActiveCalendar = Boolean(me.calendarSummary?.hasActiveCalendar);
+  const showCalendarHint =
+    effectiveTab === "events" &&
+    !hasActiveCalendar &&
+    !onboardingState.calendarPromptDismissed;
 
   return (
     <div className="space-y-5">
@@ -406,39 +436,63 @@ function TerminePageContent() {
                 </Button>
               )}
 
-              {syncableSources.length > 0 && effectiveTab !== "sync" && (
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="icon"
-                      aria-label="Weitere Termin-Aktionen"
-                    >
-                      <MoreHorizontal className="h-4 w-4" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
-                    <DropdownMenuItem
-                      disabled={syncingResults}
-                      onSelect={() => void handleSyncResults()}
-                    >
-                      {syncingResults ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      ) : (
-                        <RefreshCw className="h-4 w-4 text-primary" />
-                      )}
-                      <span>Ergebnisse aus Liga abrufen</span>
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => setTab("sync")}>
-                      <Calendar className="h-4 w-4 text-muted-foreground" />
-                      <span>Liga-Import &amp; Sync öffnen</span>
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              )}
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    aria-label="Weitere Termin-Aktionen"
+                    data-testid="termine-more-actions-btn"
+                  >
+                    <MoreHorizontal className="h-4 w-4" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem onSelect={() => setCalendarSyncOpen(true)}>
+                    <CalendarSync className="h-4 w-4 text-primary" />
+                    <span>Kalender verbinden &amp; teilen</span>
+                  </DropdownMenuItem>
+                  {syncableSources.length > 0 && effectiveTab !== "sync" && (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        disabled={syncingResults}
+                        onSelect={() => void handleSyncResults()}
+                      >
+                        {syncingResults ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <RefreshCw className="h-4 w-4 text-primary" />
+                        )}
+                        <span>Ergebnisse aus Liga abrufen</span>
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onSelect={() => setTab("sync")}>
+                        <Calendar className="h-4 w-4 text-muted-foreground" />
+                        <span>Liga-Import &amp; Sync öffnen</span>
+                      </DropdownMenuItem>
+                    </>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
             </>
-          ) : undefined
+          ) : (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setCalendarSyncOpen(true)}
+              data-testid="open-calendar-sync-btn"
+            >
+              <CalendarSync className="h-4 w-4 text-primary" />
+              Kalender
+              {hasActiveCalendar && (
+                <span
+                  aria-label="Kalender verbunden"
+                  className="h-2 w-2 rounded-full bg-emerald-500 shrink-0"
+                />
+              )}
+            </Button>
+          )
         }
       />
 
@@ -496,6 +550,45 @@ function TerminePageContent() {
       {/* TAB 1: TERMINE & SPIELPLAN */}
       {effectiveTab === "events" && (
         <div className="space-y-4">
+          {showCalendarHint && (
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-muted/30 px-3.5 py-2.5 text-xs">
+              <div className="flex items-center gap-2 min-w-0">
+                <CalendarSync className="h-4 w-4 text-primary shrink-0" />
+                <span className="text-muted-foreground">
+                  <strong className="text-foreground">
+                    Termine automatisch im Handy-Kalender?
+                  </strong>{" "}
+                  Einmal verbinden für Apple, Google &amp; Outlook.
+                </span>
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-8 text-xs"
+                  onClick={() => setCalendarSyncOpen(true)}
+                >
+                  Einrichten
+                </Button>
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  className="h-8 w-8 text-muted-foreground"
+                  aria-label="Kalender-Hinweis ausblenden"
+                  onClick={() =>
+                    void updateOnboardingState({
+                      calendarPromptDismissed: true,
+                    })
+                  }
+                >
+                  <X className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+            </div>
+          )}
+
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <FilterChips
               options={TYPE_FILTER_OPTIONS}
@@ -1023,6 +1116,15 @@ function TerminePageContent() {
         isStaff={isStaff}
         usesResin={activeTeam.usesResin}
         onUpdated={loadAll}
+      />
+
+      <CalendarSyncDialog
+        open={calendarSyncOpen}
+        onOpenChange={setCalendarSyncOpen}
+        teamId={activeTeam.teamId}
+        teamName={activeTeam.teamName}
+        isStaff={isStaff}
+        onChanged={refreshMe}
       />
     </div>
   );

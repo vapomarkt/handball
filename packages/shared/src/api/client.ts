@@ -10,6 +10,14 @@ import type {
   TeamBuffetsOverviewDTO,
   UpdateBuffetContributionInput,
 } from "../../../../src/domain/schemas/buffet";
+import type {
+  CalendarSettingsResponseDTO,
+  CalendarSyncRunResult,
+  ExternalCalendarProvider,
+  TeamCalendarShareDTO,
+  UpdateCalendarPreferencesInput,
+  UpdateTeamCalendarShareInput,
+} from "../../../../src/domain/schemas/calendar";
 import type { CarpoolDTO } from "../../../../src/domain/schemas/carpool";
 import type {
   CashboxOverviewDTO,
@@ -510,6 +518,113 @@ export class ThrowOffApiClient {
       `/api/v1/teams/${encodeURIComponent(teamId)}/training-plans/${encodeURIComponent(planId)}/notes/${encodeURIComponent(noteId)}`,
       { method: "DELETE" }
     );
+  }
+
+  // === Kalender-Synchronisation ===
+
+  getCalendarSettings(): Promise<{ calendar: CalendarSettingsResponseDTO }> {
+    return this.request<{ calendar: CalendarSettingsResponseDTO }>(
+      "/api/v1/me/calendar"
+    );
+  }
+
+  updateCalendarPreferences(
+    input: UpdateCalendarPreferencesInput
+  ): Promise<{ calendar: CalendarSettingsResponseDTO }> {
+    return this.request<{ calendar: CalendarSettingsResponseDTO }>(
+      "/api/v1/me/calendar",
+      {
+        method: "PATCH",
+        body: JSON.stringify(input),
+      }
+    );
+  }
+
+  rotateCalendarFeedToken(): Promise<{ calendar: CalendarSettingsResponseDTO }> {
+    return this.request<{ calendar: CalendarSettingsResponseDTO }>(
+      "/api/v1/me/calendar/rotate-token",
+      { method: "POST" }
+    );
+  }
+
+  sendCalendarSetupEmail(): Promise<{ sent: true; email: string }> {
+    return this.request<{ sent: true; email: string }>(
+      "/api/v1/me/calendar/email-setup",
+      { method: "POST" }
+    );
+  }
+
+  startCalendarOAuth(
+    provider: ExternalCalendarProvider,
+    target: "web" | "mobile" = "mobile"
+  ): Promise<{ authUrl: string; provider: ExternalCalendarProvider }> {
+    return this.request<{ authUrl: string; provider: ExternalCalendarProvider }>(
+      `/api/v1/me/calendar/oauth/${provider.toLowerCase()}/start?target=${encodeURIComponent(target)}&mode=json`
+    );
+  }
+
+  triggerCalendarSync(provider: ExternalCalendarProvider): Promise<{
+    syncResult: CalendarSyncRunResult;
+    calendar: CalendarSettingsResponseDTO;
+  }> {
+    return this.request<{
+      syncResult: CalendarSyncRunResult;
+      calendar: CalendarSettingsResponseDTO;
+    }>(`/api/v1/me/calendar/connections/${provider.toLowerCase()}/sync`, {
+      method: "POST",
+    });
+  }
+
+  disconnectCalendar(
+    provider: ExternalCalendarProvider,
+    deleteCalendar = false
+  ): Promise<{
+    disconnected: true;
+    remoteCalendarDeleted: boolean;
+    calendar: CalendarSettingsResponseDTO;
+  }> {
+    return this.request<{
+      disconnected: true;
+      remoteCalendarDeleted: boolean;
+      calendar: CalendarSettingsResponseDTO;
+    }>(
+      `/api/v1/me/calendar/connections/${provider.toLowerCase()}?deleteCalendar=${deleteCalendar ? "true" : "false"}`,
+      { method: "DELETE" }
+    );
+  }
+
+  getTeamCalendarShare(
+    teamId: string
+  ): Promise<{ teamShare: TeamCalendarShareDTO }> {
+    return this.request<{ teamShare: TeamCalendarShareDTO }>(
+      `/api/v1/teams/${encodeURIComponent(teamId)}/calendar-share`
+    );
+  }
+
+  updateTeamCalendarShare(
+    teamId: string,
+    input: UpdateTeamCalendarShareInput
+  ): Promise<{ teamShare: TeamCalendarShareDTO }> {
+    return this.request<{ teamShare: TeamCalendarShareDTO }>(
+      `/api/v1/teams/${encodeURIComponent(teamId)}/calendar-share`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(input),
+      }
+    );
+  }
+
+  rotateTeamCalendarShareToken(
+    teamId: string
+  ): Promise<{ teamShare: TeamCalendarShareDTO }> {
+    return this.request<{ teamShare: TeamCalendarShareDTO }>(
+      `/api/v1/teams/${encodeURIComponent(teamId)}/calendar-share`,
+      { method: "POST" }
+    );
+  }
+
+  getSingleEventIcsUrl(teamId: string, eventId: string): string {
+    return `${this.baseUrl}/api/v1/teams/${encodeURIComponent(teamId)}/events/${encodeURIComponent(eventId)}/ics`;
   }
 }
 

@@ -1,3 +1,7 @@
+import {
+  CalendarSyncTriggerPort,
+  NOOP_CALENDAR_SYNC_TRIGGER,
+} from "../adapters/calendar-repositories";
 import { LeagueDirectoryRepository } from "../adapters/league-directory-repository";
 import {
   FetchTextFn,
@@ -61,7 +65,8 @@ export class RosterService {
     private readonly members: MemberRepository,
     private readonly leagueDirectory?: LeagueDirectoryRepository,
     private readonly leagueSync?: LeagueSyncRepository,
-    private readonly fetchText?: FetchTextFn
+    private readonly fetchText?: FetchTextFn,
+    private readonly calendarSyncTrigger: CalendarSyncTriggerPort = NOOP_CALENDAR_SYNC_TRIGGER
   ) {}
 
   async listRoster(
@@ -528,5 +533,8 @@ export class RosterService {
     }
 
     await this.members.delete(memberId);
+    if (existing.userId) {
+      await this.calendarSyncTrigger.notifyUsersChanged([existing.userId]);
+    }
   }
 }

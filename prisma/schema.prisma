@@ -895,6 +895,7 @@ model Drill {
   club            Club              @relation(fields: [clubId], references: [id], onDelete: Cascade)
   teamId          String?
   team            Team?             @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  catalogKey      String?
   createdByUserId String
   updatedByUserId String?
   title           String
@@ -910,12 +911,15 @@ model Drill {
   tags            String[]          @default([])
   equipment       String?
   referenceUrl    String?
+  courtMode       CourtMode?
+  diagramData     Json?
   tacticPlayId    String?
   tacticPlay      TacticPlay?       @relation(fields: [tacticPlayId], references: [id], onDelete: SetNull)
   createdAt       DateTime          @default(now())
   updatedAt       DateTime          @updatedAt
 
   @@index([clubId])
+  @@index([clubId, catalogKey])
   @@index([teamId])
   @@index([tacticPlayId])
   @@map("drill")
@@ -927,6 +931,7 @@ model TrainingBlock {
   club            Club              @relation(fields: [clubId], references: [id], onDelete: Cascade)
   teamId          String?
   team            Team?             @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  catalogKey      String?
   createdByUserId String
   updatedByUserId String?
   title           String
@@ -938,6 +943,7 @@ model TrainingBlock {
   updatedAt       DateTime          @updatedAt
 
   @@index([clubId])
+  @@index([clubId, catalogKey])
   @@index([teamId])
   @@map("training_block")
 }
@@ -951,6 +957,7 @@ model TrainingPlan {
   eventId               String?               @unique
   event                 Event?                @relation(fields: [eventId], references: [id], onDelete: SetNull)
   sourceTemplateId      String?
+  catalogKey            String?
   isTemplate            Boolean               @default(true)
   scope                 TrainingScope         @default(TEAM)
   status                TrainingSessionStatus @default(PLANNED)
@@ -977,6 +984,7 @@ model TrainingPlan {
   sessionNotes TrainingSessionNote[]
 
   @@index([clubId])
+  @@index([clubId, catalogKey])
   @@index([teamId])
   @@index([clubId, isTemplate, scope])
   @@index([teamId, isTemplate])
@@ -1015,6 +1023,7 @@ model TacticPlay {
   club             Club           @relation(fields: [clubId], references: [id], onDelete: Cascade)
   teamId           String
   team             Team           @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  catalogKey       String?
   createdByUserId  String
   title            String
   description      String?
@@ -1031,6 +1040,7 @@ model TacticPlay {
 
   @@index([clubId])
   @@index([teamId])
+  @@index([teamId, catalogKey])
   @@map("tactic_play")
 }
 

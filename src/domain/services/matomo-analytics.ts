@@ -83,6 +83,7 @@ const ROUTE_TITLES: Record<string, string> = {
   "/dienste": "Dienste | ThrowOff",
   "/taktik": "Taktik & Playbook | ThrowOff",
   "/training": "Training | ThrowOff",
+  "/training/bibliothek": "Praxis-Bibliothek | ThrowOff",
   "/kasse": "Pinnwand & Kasse | ThrowOff",
   "/verwaltung": "Vereins-Verwaltung | ThrowOff",
   "/profil": "Profil & Sicherheit | ThrowOff",

@@ -18,12 +18,14 @@ import {
   Save,
   Share2,
   Shield,
+  Sparkles,
   Trash2,
   Waypoints,
 } from "lucide-react";
 import { useAppContext } from "@/components/providers/app-context";
 import { ScoutingPanel } from "@/components/scouting/scouting-panel";
 import { HandballCourtBoard } from "@/components/tactics/handball-court-board";
+import { TacticCatalogDialog } from "@/components/tactics/tactic-catalog-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -142,6 +144,7 @@ function TaktikPageContent() {
     useState<TacticPlayDTO | null>(null);
   const [pendingNav, setPendingNav] =
     useState<PendingNavigationAction | null>(null);
+  const [catalogOpen, setCatalogOpen] = useState(false);
 
   const isCoachingStaff = isCoachingStaffMember(activeTeam);
   const isTeamStaff = isStaffMember(activeTeam);
@@ -504,13 +507,23 @@ function TaktikPageContent() {
         }
         actions={
           isCoachingStaff && tab === "playbook" ? (
-            <Button
-              variant={saveIsPrimary ? "outline" : "default"}
-              onClick={() => runOrConfirmNavigation({ type: "new-play" })}
-            >
-              <Plus className="h-4 w-4" />
-              Neuer Spielzug
-            </Button>
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setCatalogOpen(true)}
+              >
+                <Sparkles className="h-4 w-4 text-primary" />
+                Vorlagen-Katalog
+              </Button>
+              <Button
+                variant={saveIsPrimary ? "outline" : "default"}
+                onClick={() => runOrConfirmNavigation({ type: "new-play" })}
+              >
+                <Plus className="h-4 w-4" />
+                Neuer Spielzug
+              </Button>
+            </>
           ) : undefined
         }
       />
@@ -975,6 +988,25 @@ function TaktikPageContent() {
         cancelLabel="Weiter bearbeiten"
         onConfirm={executePendingNavigation}
       />
+      {/* Kuratierter Playbook Vorlagen-Katalog (12 Standard-Spielzüge & Abwehrsysteme) */}
+      {isCoachingStaff && (
+        <TacticCatalogDialog
+          open={catalogOpen}
+          onOpenChange={setCatalogOpen}
+          teamId={activeTeam.teamId}
+          existingPlays={plays}
+          onAdopted={(adoptedPlay, alreadyExisted) => {
+            void loadPlays().then(() => {
+              selectPlayIntoEditor(adoptedPlay, { bumpNonce: true });
+              setStatusMsg(
+                alreadyExisted
+                  ? `„${adoptedPlay.title}“ war bereits im Playbook und wurde geöffnet.`
+                  : `Vorlage „${adoptedPlay.title}“ ins Playbook übernommen.`
+              );
+            });
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -118,6 +118,7 @@ export const CreateTacticPlaySchema = z.object({
   boardData: TacticBoardDataSchema,
   tags: z.array(z.string().trim().min(1).max(40)).max(12).default([]),
   isSharedWithTeam: z.boolean().default(false),
+  catalogKey: optionalTrimmed(80),
 });
 export type CreateTacticPlayInput = z.infer<typeof CreateTacticPlaySchema>;
 
@@ -128,6 +129,7 @@ export interface TacticPlayDTO {
   id: string;
   clubId: string;
   teamId: string;
+  catalogKey?: string | null;
   title: string;
   description: string | null;
   category: TacticCategory;

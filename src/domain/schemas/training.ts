@@ -1,4 +1,10 @@
 import { z } from "zod";
+import {
+  CourtModeSchema,
+  TacticBoardDataSchema,
+  type CourtMode,
+  type TacticBoardData,
+} from "./tactic";
 
 export const TrainingPhaseTypeSchema = z.enum([
   "WARMUP",
@@ -96,6 +102,7 @@ export const TRAINING_NOTE_CATEGORY_LABELS: Record<
 export const HANDBALL_DRILL_TAGS = [
   "Torwart",
   "Gegenstoß",
+  "2. Welle",
   "6:0-Abwehr",
   "5:1-Abwehr",
   "3:2:1-Abwehr",
@@ -103,13 +110,21 @@ export const HANDBALL_DRILL_TAGS = [
   "1-gegen-1",
   "Überzahl",
   "Unterzahl",
+  "7-gegen-6",
   "Wurftraining",
+  "Außenwurf",
+  "Kreisläufer",
   "Kreisanspiel",
+  "Sperre-Absetzen",
   "Koordination",
   "Stoßen",
   "Rückzugsverhalten",
   "Schnelle Mitte",
   "Passen & Fangen",
+  "Spilintelligens",
+  "Kinderhandball",
+  "Crunchtime",
+  "Prävention",
   "Athletik",
 ] as const;
 
@@ -173,6 +188,9 @@ export const CreateDrillSchema = z
     tags: z.array(z.string().trim().min(1).max(40)).max(12).default([]),
     equipment: optionalTrimmed(300),
     referenceUrl: optionalHttpUrl,
+    catalogKey: optionalTrimmed(80),
+    courtMode: CourtModeSchema.nullable().optional(),
+    diagramData: TacticBoardDataSchema.nullable().optional(),
     tacticPlayId: z
       .string()
       .trim()
@@ -209,6 +227,8 @@ export const UpdateDrillSchema = z
     tags: z.array(z.string().trim().min(1).max(40)).max(12).optional(),
     equipment: optionalTrimmed(300),
     referenceUrl: optionalHttpUrl,
+    courtMode: CourtModeSchema.nullable().optional(),
+    diagramData: TacticBoardDataSchema.nullable().optional(),
     tacticPlayId: z
       .string()
       .trim()
@@ -234,6 +254,7 @@ export interface DrillDTO {
   id: string;
   clubId: string;
   teamId: string | null;
+  catalogKey?: string | null;
   scope: TrainingScope;
   ownerTeamName: string | null;
   title: string;
@@ -249,6 +270,8 @@ export interface DrillDTO {
   tags: string[];
   equipment: string | null;
   referenceUrl: string | null;
+  courtMode?: CourtMode | null;
+  diagramData?: TacticBoardData | null;
   tacticPlayId: string | null;
   tacticPlayTitle: string | null;
   createdAt: string;
@@ -265,6 +288,9 @@ export const TrainingExerciseItemSchema = z.object({
   phase: TrainingPhaseTypeSchema.default("TECHNIQUE"),
   durationMinutes: z.number().int().min(1).max(120),
   drillId: z.string().nullable().optional(),
+  catalogKey: z.string().trim().max(80).nullable().optional(),
+  courtMode: CourtModeSchema.nullable().optional(),
+  diagramData: TacticBoardDataSchema.nullable().optional(),
   tacticPlayId: z.string().nullable().optional(),
   tacticPlayTitle: z.string().trim().max(120).nullable().optional(),
   description: z.string().trim().max(2000).nullable().optional(),
@@ -320,6 +346,7 @@ export const CreateTrainingBlockSchema = z.object({
     .array(TrainingExerciseItemSchema)
     .min(1, "Mindestens eine Übung im Block erforderlich.")
     .max(20),
+  catalogKey: optionalTrimmed(80),
   scope: TrainingScopeSchema.optional(),
   teamScope: TrainingScopeSchema.default("CLUB"),
 });
@@ -344,6 +371,7 @@ export interface TrainingBlockDTO {
   id: string;
   clubId: string;
   teamId: string | null;
+  catalogKey?: string | null;
   scope: TrainingScope;
   ownerTeamName: string | null;
   title: string;
@@ -366,6 +394,7 @@ export const CreateTrainingPlanSchema = z.object({
   focus: optionalTrimmed(240),
   eventId: z.string().min(1).nullable().optional(),
   sourceTemplateId: z.string().min(1).nullable().optional(),
+  catalogKey: optionalTrimmed(80),
   isTemplate: z.boolean().optional(),
   scope: TrainingScopeSchema.default("TEAM"),
   status: TrainingSessionStatusSchema.default("PLANNED"),
@@ -420,6 +449,7 @@ export type SaveAsTemplateInput = z.infer<typeof SaveAsTemplateSchema>;
 
 export const ImportStarterPackSchema = z.object({
   scope: TrainingScopeSchema.default("CLUB"),
+  packId: z.string().trim().min(1).max(80).default("starter-compact"),
 });
 export type ImportStarterPackInput = z.infer<typeof ImportStarterPackSchema>;
 
@@ -490,6 +520,7 @@ export interface TrainingPlanDTO {
   eventId: string | null;
   event: TrainingPlanEventRefDTO | null;
   sourceTemplateId: string | null;
+  catalogKey?: string | null;
   isTemplate: boolean;
   scope: TrainingScope;
   status: TrainingSessionStatus;

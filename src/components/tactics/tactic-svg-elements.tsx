@@ -323,6 +323,50 @@ export function PreviousStepGhostLayer({
 }
 
 /**
+ * Wiederverwendbare Pfeilspitzen-Definitionen für Handballfeld-SVGs.
+ * Mit eindeutigem `prefix` kollidieren mehrere Diagramme auf derselben Seite nie.
+ */
+export function CourtArrowMarkerDefs({ prefix = "" }: { prefix?: string }) {
+  return (
+    <defs>
+      <marker
+        id={`${prefix}arrow-run`}
+        viewBox="0 0 10 10"
+        refX="7"
+        refY="5"
+        markerWidth="6"
+        markerHeight="6"
+        orient="auto-start-reverse"
+      >
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="#ffffff" />
+      </marker>
+      <marker
+        id={`${prefix}arrow-pass`}
+        viewBox="0 0 10 10"
+        refX="7"
+        refY="5"
+        markerWidth="6"
+        markerHeight="6"
+        orient="auto-start-reverse"
+      >
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="#fef08a" />
+      </marker>
+      <marker
+        id={`${prefix}arrow-shot`}
+        viewBox="0 0 10 10"
+        refX="7"
+        refY="5"
+        markerWidth="6"
+        markerHeight="6"
+        orient="auto-start-reverse"
+      >
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="#ef4444" />
+      </marker>
+    </defs>
+  );
+}
+
+/**
  * Zeichnet Laufwege, Passwege, Sperren (T-Symbol), Würfe und Zonen
  * inkl. großzügiger Touch-Hit-Areas, Auswahlrahmen und Radiergummi-Hervorhebung.
  */
@@ -331,12 +375,14 @@ export function DrawingElement({
   isPreview = false,
   isSelected = false,
   interactiveMode = "NONE",
+  markerIdPrefix = "",
   onPointerDown,
 }: {
   drawing: TacticDrawing;
   isPreview?: boolean;
   isSelected?: boolean;
   interactiveMode?: SvgInteractiveMode;
+  markerIdPrefix?: string;
   onPointerDown?: (e: React.PointerEvent<SVGGElement>) => void;
 }) {
   const opacity = isPreview ? 0.65 : 0.95;
@@ -443,7 +489,7 @@ export function DrawingElement({
           strokeWidth="5"
           strokeDasharray="14 10"
           strokeLinecap="round"
-          markerEnd="url(#arrow-pass)"
+          markerEnd={`url(#${markerIdPrefix}arrow-pass)`}
           opacity={opacity}
         />
       );
@@ -459,7 +505,7 @@ export function DrawingElement({
           stroke="#ef4444"
           strokeWidth="8"
           strokeLinecap="round"
-          markerEnd="url(#arrow-shot)"
+          markerEnd={`url(#${markerIdPrefix}arrow-shot)`}
           opacity={opacity}
         />
       );
@@ -474,7 +520,7 @@ export function DrawingElement({
         stroke="#ffffff"
         strokeWidth="6"
         strokeLinecap="round"
-        markerEnd="url(#arrow-run)"
+        markerEnd={`url(#${markerIdPrefix}arrow-run)`}
         opacity={opacity}
       />
     );

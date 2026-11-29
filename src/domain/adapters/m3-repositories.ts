@@ -85,6 +85,7 @@ export interface CreateTrainingPlanRecordInput {
   updatedByName: string;
   eventId: string | null;
   sourceTemplateId: string | null;
+  catalogKey?: string | null;
   isTemplate: boolean;
   scope: TrainingScope;
   status: TrainingSessionStatus;

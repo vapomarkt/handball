@@ -24,6 +24,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SelectNative } from "@/components/ui/select-native";
 import {
+  filterLibraryDrills,
+  libraryDrillToExerciseItem,
+} from "@/domain/data/handball-library";
+import {
   HANDBALL_DRILL_TAGS,
   TRAINING_PHASE_LABELS,
   TRAINING_PHASE_ORDER,
@@ -34,6 +38,10 @@ import {
   type TrainingPhaseType,
   type TrainingScope,
 } from "@/domain/schemas/training";
+import {
+  LIBRARY_METHODOLOGY_SHORT_LABELS,
+  type LibraryDrill,
+} from "@/domain/schemas/training-library";
 import {
   aggregateEquipmentFromExercises,
   createExerciseItemFromDrill,
@@ -91,6 +99,9 @@ export function TrainingBlockDialog({
         },
       ]
   );
+  const [drillSource, setDrillSource] = useState<"own" | "catalog">(
+    drills.length > 0 ? "own" : "catalog"
+  );
   const [drillQuery, setDrillQuery] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -107,6 +118,11 @@ export function TrainingBlockDialog({
       )
       .slice(0, 8);
   }, [drills, drillQuery]);
+
+  const filteredCatalogDrills = useMemo(
+    () => filterLibraryDrills({ query: drillQuery }).slice(0, 8),
+    [drillQuery]
+  );
 
   const totalMinutes = useMemo(
     () => items.reduce((sum, i) => sum + i.durationMinutes, 0),
@@ -128,6 +144,13 @@ export function TrainingBlockDialog({
     setItems((prev) => [
       ...prev,
       createExerciseItemFromDrill(drill, `${Date.now()}-${prev.length}`),
+    ]);
+  }
+
+  function addCatalogDrill(drill: LibraryDrill) {
+    setItems((prev) => [
+      ...prev,
+      libraryDrillToExerciseItem(drill, `${Date.now()}-${prev.length}`),
     ]);
   }
 
@@ -281,36 +304,86 @@ export function TrainingBlockDialog({
               </Button>
             </div>
 
-            {drills.length > 0 && (
-              <div className="rounded-xl border border-border bg-muted/25 p-2.5 space-y-2">
-                <div className="relative">
+            <div className="rounded-xl border border-border bg-muted/25 p-2.5 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="inline-flex rounded-lg border border-border bg-muted/60 p-0.5 text-[11px] font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => setDrillSource("own")}
+                    className={`rounded-md px-2 py-1 transition-colors cursor-pointer ${
+                      drillSource === "own"
+                        ? "bg-card text-foreground shadow-xs"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    Eigene ({drills.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDrillSource("catalog")}
+                    className={`rounded-md px-2 py-1 transition-colors cursor-pointer ${
+                      drillSource === "catalog"
+                        ? "bg-card text-foreground shadow-xs"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    Praxis-Bibliothek
+                  </button>
+                </div>
+                <div className="relative flex-1 min-w-[160px]">
                   <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
                   <Input
                     value={drillQuery}
                     onChange={(e) => setDrillQuery(e.target.value)}
-                    placeholder="Übung aus Bibliothek suchen und hinzufügen…"
-                    className="h-8 pl-8 text-xs"
+                    placeholder={
+                      drillSource === "own"
+                        ? "Eigene Übung suchen…"
+                        : "Praxis-Bibliothek durchsuchen…"
+                    }
+                    className="h-8 pl-8 text-xs bg-background"
                   />
                 </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {filteredDrills.map((d) => (
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {drillSource === "own" ? (
+                  filteredDrills.length > 0 ? (
+                    filteredDrills.map((d) => (
+                      <button
+                        key={d.id}
+                        type="button"
+                        onClick={() => addDrill(d)}
+                        className="rounded-lg border border-border bg-card px-2 py-1 text-xs font-medium text-foreground hover:border-primary hover:text-primary transition-colors cursor-pointer"
+                      >
+                        + {d.title} ({d.durationMinutes}m)
+                      </button>
+                    ))
+                  ) : (
+                    <span className="text-xs text-muted-foreground">
+                      {drills.length === 0
+                        ? "Noch keine eigenen Übungen – wechsle auf „Praxis-Bibliothek“."
+                        : "Keine passende eigene Übung gefunden."}
+                    </span>
+                  )
+                ) : filteredCatalogDrills.length > 0 ? (
+                  filteredCatalogDrills.map((d) => (
                     <button
-                      key={d.id}
+                      key={d.catalogKey}
                       type="button"
-                      onClick={() => addDrill(d)}
+                      onClick={() => addCatalogDrill(d)}
                       className="rounded-lg border border-border bg-card px-2 py-1 text-xs font-medium text-foreground hover:border-primary hover:text-primary transition-colors cursor-pointer"
                     >
-                      + {d.title} ({d.durationMinutes}m)
+                      + {d.title} ({d.durationMinutes}m ·{" "}
+                      {LIBRARY_METHODOLOGY_SHORT_LABELS[d.methodology]})
                     </button>
-                  ))}
-                  {filteredDrills.length === 0 && (
-                    <span className="text-xs text-muted-foreground">
-                      Keine passende Übung gefunden.
-                    </span>
-                  )}
-                </div>
+                  ))
+                ) : (
+                  <span className="text-xs text-muted-foreground">
+                    Keine passende Übung in der Praxis-Bibliothek gefunden.
+                  </span>
+                )}
               </div>
-            )}
+            </div>
 
             <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
               {items.map((item, idx) => (

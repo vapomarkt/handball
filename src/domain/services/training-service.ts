@@ -9,6 +9,21 @@ import {
   ViewerContext,
 } from "../policies/rbac";
 import {
+  LIBRARY_BLOCK_BY_KEY,
+  LIBRARY_DRILL_BY_KEY,
+  LIBRARY_PACK_BY_ID,
+  LIBRARY_TEMPLATE_BY_KEY,
+  libraryDrillToCreateInput,
+  libraryTemplateToDefaults,
+  resolveLibraryBlockItems,
+  resolveLibraryTemplateBlocks,
+} from "../data/handball-library";
+import {
+  AdoptLibraryItemSchema,
+  type AdoptLibraryResultDTO,
+  type TrainingLibraryAdoptedStatusDTO,
+} from "../schemas/training-library";
+import {
   ApplyTrainingPlanSchema,
   CarryOverNoteDTO,
   CreateDrillSchema,
@@ -31,17 +46,10 @@ import {
 } from "../schemas/training";
 import {
   collectPlanTags,
-  createExerciseItemFromDrill,
-  createPlanBlockFromLibraryBlock,
   flattenBlocksToPhases,
   normalizePlanBlocks,
   projectTrainingPlanForViewer,
 } from "./training-helpers";
-import {
-  buildStarterDrillInput,
-  buildStarterTemplateDefaults,
-  HANDBALL_STARTER_PACK,
-} from "./training-presets";
 
 function cloneBlocksWithFreshIds(
   blocks: readonly TrainingPlanBlock[],
@@ -482,6 +490,7 @@ export class TrainingService {
       updatedByName: viewer.name,
       eventId,
       sourceTemplateId: data.sourceTemplateId ?? null,
+      catalogKey: data.catalogKey ?? null,
       isTemplate,
       scope,
       status,
@@ -929,7 +938,526 @@ export class TrainingService {
   }
 
   // ==========================================================================
-  // 1-Klick Handball-Starterpaket (idempotent)
+  // Kuratierte Handball-Praxisbibliothek (Status & 1-Klick-Übernahme)
+  // ==========================================================================
+
+  async getLibraryStatus(
+    viewer: ViewerContext,
+    teamId: string
+  ): Promise<TrainingLibraryAdoptedStatusDTO> {
+    const team = await this.teams.findById(teamId);
+    if (!team) throw DomainError.notFound("Mannschaft nicht gefunden.");
+    if (!canManageTacticsAndTraining(viewer, team.id, team.clubId)) {
+      throw DomainError.forbidden(
+        "Nur Trainer, Co-Trainer oder Vereins-Admins haben Zugriff auf die Praxis-Bibliothek."
+      );
+    }
+
+    const [drills, blocks, templates] = await Promise.all([
+      this.training.listDrills(team.clubId, team.id),
+      this.training.listBlocks(team.clubId, team.id),
+      this.training.listTrainingPlansByTeam(team.clubId, team.id, {
+        onlyShared: false,
+        includeClubTemplates: true,
+        mode: "templates",
+      }),
+    ]);
+
+    const drillKeys = new Set<string>();
+    for (const d of drills) {
+      if (d.catalogKey) drillKeys.add(d.catalogKey);
+    }
+    const blockKeys = new Set<string>();
+    for (const b of blocks) {
+      if (b.catalogKey) blockKeys.add(b.catalogKey);
+    }
+    const templateKeys = new Set<string>();
+    for (const t of templates) {
+      if (t.catalogKey) templateKeys.add(t.catalogKey);
+    }
+
+    return {
+      drills: Array.from(drillKeys),
+      blocks: Array.from(blockKeys),
+      templates: Array.from(templateKeys),
+    };
+  }
+
+  async adoptLibraryItem(
+    viewer: ViewerContext,
+    teamId: string,
+    rawInput: unknown
+  ): Promise<AdoptLibraryResultDTO> {
+    const team = await this.teams.findById(teamId);
+    if (!team) throw DomainError.notFound("Mannschaft nicht gefunden.");
+    if (!canManageTacticsAndTraining(viewer, team.id, team.clubId)) {
+      throw DomainError.forbidden(
+        "Nur Trainer, Co-Trainer oder Vereins-Admins dürfen Inhalte aus der Praxis-Bibliothek übernehmen."
+      );
+    }
+
+    const parsed = AdoptLibraryItemSchema.safeParse(rawInput);
+    if (!parsed.success) {
+      throw DomainError.validation(
+        "Ungültige Bibliotheks-Anfrage.",
+        parsed.error.flatten().fieldErrors
+      );
+    }
+
+    const input = parsed.data;
+    const scope: TrainingScope = input.scope;
+    const scopeTeamId = scope === "TEAM" ? team.id : null;
+
+    if (input.kind === "drill") {
+      const libDrill = LIBRARY_DRILL_BY_KEY.get(input.catalogKey);
+      if (!libDrill) {
+        throw DomainError.notFound("Übung in der Praxis-Bibliothek nicht gefunden.");
+      }
+
+      const existing = await this.training.listDrills(team.clubId, team.id);
+      const match = existing.find(
+        (d) =>
+          d.catalogKey === libDrill.catalogKey ||
+          d.title.trim().toLowerCase() === libDrill.title.trim().toLowerCase()
+      );
+      if (match && !input.forceCopy) {
+        return {
+          kind: "drill",
+          alreadyExisted: true,
+          drillsCreated: 0,
+          blocksCreated: 0,
+          templatesCreated: 0,
+          createdId: match.id,
+          scope,
+        };
+      }
+
+      const titleOverride =
+        match && input.forceCopy
+          ? `${libDrill.title} (Kopie)`.slice(0, 120)
+          : undefined;
+      const created = await this.training.createDrill(
+        team.clubId,
+        scopeTeamId,
+        viewer.userId,
+        libraryDrillToCreateInput(libDrill, scope, titleOverride)
+      );
+
+      return {
+        kind: "drill",
+        alreadyExisted: false,
+        drillsCreated: 1,
+        blocksCreated: 0,
+        templatesCreated: 0,
+        createdId: created.id,
+        scope,
+      };
+    }
+
+    if (input.kind === "block") {
+      const libBlock = LIBRARY_BLOCK_BY_KEY.get(input.catalogKey);
+      if (!libBlock) {
+        throw DomainError.notFound("Block in der Praxis-Bibliothek nicht gefunden.");
+      }
+
+      const [existingDrills, existingBlocks] = await Promise.all([
+        this.training.listDrills(team.clubId, team.id),
+        this.training.listBlocks(team.clubId, team.id),
+      ]);
+
+      const match = existingBlocks.find(
+        (b) =>
+          b.catalogKey === libBlock.catalogKey ||
+          b.title.trim().toLowerCase() === libBlock.title.trim().toLowerCase()
+      );
+      if (match && !input.forceCopy) {
+        return {
+          kind: "block",
+          alreadyExisted: true,
+          drillsCreated: 0,
+          blocksCreated: 0,
+          templatesCreated: 0,
+          createdId: match.id,
+          scope,
+        };
+      }
+
+      const drillIdByKey = new Map<string, string>();
+      for (const d of existingDrills) {
+        if (d.catalogKey) drillIdByKey.set(d.catalogKey, d.id);
+      }
+
+      const items = resolveLibraryBlockItems(
+        libBlock,
+        `${Date.now()}`,
+        drillIdByKey
+      );
+      const title =
+        match && input.forceCopy
+          ? `${libBlock.title} (Kopie)`.slice(0, 120)
+          : libBlock.title;
+
+      const created = await this.training.createBlock(
+        team.clubId,
+        scopeTeamId,
+        viewer.userId,
+        {
+          title,
+          description: libBlock.description,
+          phase: libBlock.phase,
+          tags: [...libBlock.tags],
+          items,
+          catalogKey: libBlock.catalogKey,
+          scope,
+          teamScope: scope,
+        }
+      );
+
+      return {
+        kind: "block",
+        alreadyExisted: false,
+        drillsCreated: 0,
+        blocksCreated: 1,
+        templatesCreated: 0,
+        createdId: created.id,
+        scope,
+      };
+    }
+
+    if (input.kind === "template") {
+      const libTpl = LIBRARY_TEMPLATE_BY_KEY.get(input.catalogKey);
+      if (!libTpl) {
+        throw DomainError.notFound(
+          "Trainingsvorlage in der Praxis-Bibliothek nicht gefunden."
+        );
+      }
+
+      const planBlocks = resolveLibraryTemplateBlocks(libTpl, `${Date.now()}`);
+      const phases = flattenBlocksToPhases(planBlocks);
+      const defaults = libraryTemplateToDefaults(libTpl, scope);
+      const tags = collectPlanTags(planBlocks, defaults.tags);
+
+      // Direkt auf einen Trainingstermin anwenden (ohne Vorlagen-Liste vollzuschreiben)
+      if (input.applyToEventId) {
+        let eventDuration: number | null = null;
+        if (this.events) {
+          const ev = await this.events.findById(input.applyToEventId);
+          if (!ev || ev.teamId !== team.id) {
+            throw DomainError.notFound("Trainingstermin nicht gefunden.");
+          }
+          if (ev.type !== "TRAINING") {
+            throw DomainError.validation(
+              "Trainingsprogramme können nur auf Termine vom Typ „Training“ angewendet werden."
+            );
+          }
+          eventDuration = computeEventDurationMinutes(ev.startAt, ev.endAt);
+        }
+
+        const existingSession = await this.training.findTrainingPlanByEventId(
+          input.applyToEventId
+        );
+        const targetDuration = eventDuration ?? defaults.targetDurationMinutes;
+
+        if (existingSession) {
+          if (!input.replaceExisting) {
+            throw DomainError.conflict(
+              "Für diesen Trainingstermin existiert bereits ein Programm. Bestätige das Ersetzen, um es zu überschreiben."
+            );
+          }
+          const updated = await this.training.updateTrainingPlan(
+            existingSession.id,
+            {
+              updatedByUserId: viewer.userId,
+              updatedByName: viewer.name,
+              title: defaults.title,
+              focus: defaults.focus ?? null,
+              tags,
+              intensity: defaults.intensity,
+              hallSpace: defaults.hallSpace ?? null,
+              targetDurationMinutes: targetDuration,
+              blocks: planBlocks,
+              phases,
+              isSharedWithTeam: false,
+              sharedAt: null,
+              teamNotice: defaults.teamNotice ?? null,
+              coachPrepNotes: defaults.coachPrepNotes ?? null,
+            }
+          );
+          return {
+            kind: "template",
+            alreadyExisted: false,
+            drillsCreated: 0,
+            blocksCreated: 0,
+            templatesCreated: 0,
+            appliedPlanId: updated.id,
+            scope: "TEAM",
+          };
+        }
+
+        const applied = await this.training.createTrainingPlan({
+          clubId: team.clubId,
+          teamId: team.id,
+          createdByUserId: viewer.userId,
+          updatedByUserId: viewer.userId,
+          updatedByName: viewer.name,
+          eventId: input.applyToEventId,
+          sourceTemplateId: null,
+          catalogKey: libTpl.catalogKey,
+          isTemplate: false,
+          scope: "TEAM",
+          status: "PLANNED",
+          title: defaults.title,
+          focus: defaults.focus ?? null,
+          tags,
+          intensity: defaults.intensity,
+          hallSpace: defaults.hallSpace ?? null,
+          targetDurationMinutes: targetDuration,
+          blocks: planBlocks,
+          phases,
+          isSharedWithTeam: false,
+          sharedAt: null,
+          teamNotice: defaults.teamNotice ?? null,
+          coachPrepNotes: defaults.coachPrepNotes ?? null,
+          completedAt: null,
+          sessionRating: null,
+        });
+
+        return {
+          kind: "template",
+          alreadyExisted: false,
+          drillsCreated: 0,
+          blocksCreated: 0,
+          templatesCreated: 0,
+          appliedPlanId: applied.id,
+          scope: "TEAM",
+        };
+      }
+
+      // Als wiederverwendbare Vorlage in Team-/Vereinsbibliothek übernehmen
+      const existingTemplates = await this.training.listTrainingPlansByTeam(
+        team.clubId,
+        team.id,
+        { onlyShared: false, includeClubTemplates: true, mode: "templates" }
+      );
+      const match = existingTemplates.find(
+        (t) =>
+          t.catalogKey === libTpl.catalogKey ||
+          t.title.trim().toLowerCase() === libTpl.title.trim().toLowerCase()
+      );
+      if (match && !input.forceCopy) {
+        return {
+          kind: "template",
+          alreadyExisted: true,
+          drillsCreated: 0,
+          blocksCreated: 0,
+          templatesCreated: 0,
+          createdId: match.id,
+          scope,
+        };
+      }
+
+      const title =
+        match && input.forceCopy
+          ? `${libTpl.title} (Kopie)`.slice(0, 140)
+          : defaults.title;
+
+      const created = await this.training.createTrainingPlan({
+        clubId: team.clubId,
+        teamId: team.id,
+        createdByUserId: viewer.userId,
+        updatedByUserId: viewer.userId,
+        updatedByName: viewer.name,
+        eventId: null,
+        sourceTemplateId: null,
+        catalogKey: libTpl.catalogKey,
+        isTemplate: true,
+        scope,
+        status: "PLANNED",
+        title,
+        focus: defaults.focus ?? null,
+        tags,
+        intensity: defaults.intensity,
+        hallSpace: defaults.hallSpace ?? null,
+        targetDurationMinutes: defaults.targetDurationMinutes,
+        blocks: planBlocks,
+        phases,
+        isSharedWithTeam: false,
+        sharedAt: null,
+        teamNotice: defaults.teamNotice ?? null,
+        coachPrepNotes: defaults.coachPrepNotes ?? null,
+        completedAt: null,
+        sessionRating: null,
+      });
+
+      return {
+        kind: "template",
+        alreadyExisted: false,
+        drillsCreated: 0,
+        blocksCreated: 0,
+        templatesCreated: 1,
+        createdId: created.id,
+        scope,
+      };
+    }
+
+    // kind === "pack": Selektives Themenpaket idempotent übernehmen
+    const pack = LIBRARY_PACK_BY_ID.get(input.packId);
+    if (!pack) {
+      throw DomainError.notFound("Themenpaket in der Praxis-Bibliothek nicht gefunden.");
+    }
+
+    // 1. Drills idempotent anlegen
+    const existingDrills = await this.training.listDrills(team.clubId, team.id);
+    const drillByKey = new Map<string, DrillDTO>();
+    const drillByTitle = new Map<string, DrillDTO>();
+    for (const d of existingDrills) {
+      if (d.catalogKey) drillByKey.set(d.catalogKey, d);
+      drillByTitle.set(d.title.trim().toLowerCase(), d);
+    }
+
+    let drillsCreated = 0;
+    for (const drillKey of pack.drillKeys) {
+      const def = LIBRARY_DRILL_BY_KEY.get(drillKey);
+      if (!def) continue;
+      const titleKey = def.title.trim().toLowerCase();
+      if (!drillByKey.has(def.catalogKey) && !drillByTitle.has(titleKey)) {
+        const created = await this.training.createDrill(
+          team.clubId,
+          scopeTeamId,
+          viewer.userId,
+          libraryDrillToCreateInput(def, scope)
+        );
+        drillByKey.set(def.catalogKey, created);
+        drillByTitle.set(titleKey, created);
+        drillsCreated += 1;
+      }
+    }
+
+    const drillIdByKey = new Map<string, string>();
+    for (const [k, d] of drillByKey.entries()) {
+      drillIdByKey.set(k, d.id);
+    }
+
+    // 2. Blöcke idempotent anlegen
+    const existingBlocks = await this.training.listBlocks(team.clubId, team.id);
+    const blockByKey = new Map<string, TrainingBlockDTO>();
+    const blockByTitle = new Map<string, TrainingBlockDTO>();
+    for (const b of existingBlocks) {
+      if (b.catalogKey) blockByKey.set(b.catalogKey, b);
+      blockByTitle.set(b.title.trim().toLowerCase(), b);
+    }
+
+    let blocksCreated = 0;
+    for (const blockKey of pack.blockKeys) {
+      const bDef = LIBRARY_BLOCK_BY_KEY.get(blockKey);
+      if (!bDef) continue;
+      const titleKey = bDef.title.trim().toLowerCase();
+      if (!blockByKey.has(bDef.catalogKey) && !blockByTitle.has(titleKey)) {
+        const items = resolveLibraryBlockItems(
+          bDef,
+          `pk-${blocksCreated}`,
+          drillIdByKey
+        );
+        if (items.length > 0) {
+          const created = await this.training.createBlock(
+            team.clubId,
+            scopeTeamId,
+            viewer.userId,
+            {
+              title: bDef.title,
+              description: bDef.description,
+              phase: bDef.phase,
+              tags: [...bDef.tags],
+              items,
+              catalogKey: bDef.catalogKey,
+              scope,
+              teamScope: scope,
+            }
+          );
+          blockByKey.set(bDef.catalogKey, created);
+          blockByTitle.set(titleKey, created);
+          blocksCreated += 1;
+        }
+      }
+    }
+
+    const blockIdByKey = new Map<string, string>();
+    for (const [k, b] of blockByKey.entries()) {
+      blockIdByKey.set(k, b.id);
+    }
+
+    // 3. Vorlagen idempotent anlegen
+    const existingTemplates = await this.training.listTrainingPlansByTeam(
+      team.clubId,
+      team.id,
+      { onlyShared: false, includeClubTemplates: true, mode: "templates" }
+    );
+    const templateKeys = new Set(
+      existingTemplates.map((t) => t.catalogKey).filter(Boolean)
+    );
+    const templateTitles = new Set(
+      existingTemplates.map((t) => t.title.trim().toLowerCase())
+    );
+
+    let templatesCreated = 0;
+    for (const tplKey of pack.templateKeys) {
+      const tDef = LIBRARY_TEMPLATE_BY_KEY.get(tplKey);
+      if (!tDef) continue;
+      const titleKey = tDef.title.trim().toLowerCase();
+      if (!templateKeys.has(tDef.catalogKey) && !templateTitles.has(titleKey)) {
+        const planBlocks = resolveLibraryTemplateBlocks(
+          tDef,
+          `pktpl-${templatesCreated}`,
+          { blockIdByCatalogKey: blockIdByKey, drillIdByCatalogKey: drillIdByKey }
+        );
+        const defaults = libraryTemplateToDefaults(tDef, scope);
+        const phases = flattenBlocksToPhases(planBlocks);
+        await this.training.createTrainingPlan({
+          clubId: team.clubId,
+          teamId: team.id,
+          createdByUserId: viewer.userId,
+          updatedByUserId: viewer.userId,
+          updatedByName: viewer.name,
+          eventId: null,
+          sourceTemplateId: null,
+          catalogKey: tDef.catalogKey,
+          isTemplate: true,
+          scope,
+          status: "PLANNED",
+          title: defaults.title,
+          focus: defaults.focus ?? null,
+          tags: collectPlanTags(planBlocks, defaults.tags),
+          intensity: defaults.intensity,
+          hallSpace: defaults.hallSpace ?? null,
+          targetDurationMinutes: defaults.targetDurationMinutes,
+          blocks: planBlocks,
+          phases,
+          isSharedWithTeam: false,
+          sharedAt: null,
+          teamNotice: defaults.teamNotice ?? null,
+          coachPrepNotes: defaults.coachPrepNotes ?? null,
+          completedAt: null,
+          sessionRating: null,
+        });
+        templateKeys.add(tDef.catalogKey);
+        templateTitles.add(titleKey);
+        templatesCreated += 1;
+      }
+    }
+
+    return {
+      kind: "pack",
+      alreadyExisted:
+        drillsCreated === 0 && blocksCreated === 0 && templatesCreated === 0,
+      drillsCreated,
+      blocksCreated,
+      templatesCreated,
+      scope,
+    };
+  }
+
+  // ==========================================================================
+  // 1-Klick Handball-Starterpaket (abwärtskompatibel über `starter-compact`)
   // ==========================================================================
 
   async importStarterPack(
@@ -953,131 +1481,16 @@ export class TrainingService {
       );
     }
 
-    const scope: TrainingScope = parsed.data.scope;
-    const scopeTeamId = scope === "TEAM" ? team.id : null;
+    const res = await this.adoptLibraryItem(viewer, teamId, {
+      kind: "pack",
+      packId: parsed.data.packId,
+      scope: parsed.data.scope,
+    });
 
-    // 1. Drills idempotent anlegen
-    const existingDrills = await this.training.listDrills(team.clubId, team.id);
-    const drillByTitle = new Map<string, DrillDTO>();
-    for (const d of existingDrills) {
-      drillByTitle.set(d.title.trim().toLowerCase(), d);
-    }
-
-    let drillsCreated = 0;
-    for (const def of HANDBALL_STARTER_PACK.drills) {
-      const key = def.title.trim().toLowerCase();
-      if (!drillByTitle.has(key)) {
-        const created = await this.training.createDrill(
-          team.clubId,
-          scopeTeamId,
-          viewer.userId,
-          buildStarterDrillInput(def, scope)
-        );
-        drillByTitle.set(key, created);
-        drillsCreated += 1;
-      }
-    }
-
-    // 2. Blocks idempotent anlegen
-    const existingBlocks = await this.training.listBlocks(team.clubId, team.id);
-    const blockByTitle = new Map<string, TrainingBlockDTO>();
-    for (const b of existingBlocks) {
-      blockByTitle.set(b.title.trim().toLowerCase(), b);
-    }
-
-    let blocksCreated = 0;
-    for (const bDef of HANDBALL_STARTER_PACK.blocks) {
-      const key = bDef.title.trim().toLowerCase();
-      if (!blockByTitle.has(key)) {
-        const items = bDef.drillTitles
-          .map((ref, idx) => {
-            const drill = drillByTitle.get(ref.drillTitle.trim().toLowerCase());
-            if (!drill) return null;
-            const item = createExerciseItemFromDrill(
-              drill,
-              `st-${blocksCreated}-${idx}`
-            );
-            if (ref.durationOverride) item.durationMinutes = ref.durationOverride;
-            if (ref.notes) item.notes = ref.notes;
-            return item;
-          })
-          .filter((item): item is NonNullable<typeof item> => item !== null);
-
-        if (items.length > 0) {
-          const created = await this.training.createBlock(
-            team.clubId,
-            scopeTeamId,
-            viewer.userId,
-            {
-              title: bDef.title,
-              description: bDef.description ?? null,
-              phase: bDef.phase,
-              tags: bDef.tags,
-              items,
-              scope,
-              teamScope: scope,
-            }
-          );
-          blockByTitle.set(key, created);
-          blocksCreated += 1;
-        }
-      }
-    }
-
-    // 3. Trainingsvorlagen idempotent anlegen
-    const existingTemplates = await this.training.listTrainingPlansByTeam(
-      team.clubId,
-      team.id,
-      { onlyShared: false, includeClubTemplates: true, mode: "templates" }
-    );
-    const templateTitles = new Set(
-      existingTemplates.map((t) => t.title.trim().toLowerCase())
-    );
-
-    let templatesCreated = 0;
-    for (const tDef of HANDBALL_STARTER_PACK.templates) {
-      const key = tDef.title.trim().toLowerCase();
-      if (!templateTitles.has(key)) {
-        const planBlocks = tDef.blockTitles
-          .map((bt, idx) => {
-            const libBlock = blockByTitle.get(bt.trim().toLowerCase());
-            if (!libBlock) return null;
-            return createPlanBlockFromLibraryBlock(libBlock, `stpl-${idx}`);
-          })
-          .filter((b): b is NonNullable<typeof b> => b !== null);
-
-        const defaults = buildStarterTemplateDefaults(tDef, scope);
-        const phases = flattenBlocksToPhases(planBlocks);
-        await this.training.createTrainingPlan({
-          clubId: team.clubId,
-          teamId: team.id,
-          createdByUserId: viewer.userId,
-          updatedByUserId: viewer.userId,
-          updatedByName: viewer.name,
-          eventId: null,
-          sourceTemplateId: null,
-          isTemplate: true,
-          scope,
-          status: "PLANNED",
-          title: defaults.title,
-          focus: defaults.focus ?? null,
-          tags: collectPlanTags(planBlocks, defaults.tags),
-          intensity: defaults.intensity,
-          hallSpace: defaults.hallSpace ?? null,
-          targetDurationMinutes: defaults.targetDurationMinutes,
-          blocks: planBlocks,
-          phases,
-          isSharedWithTeam: false,
-          sharedAt: null,
-          teamNotice: defaults.teamNotice ?? null,
-          coachPrepNotes: defaults.coachPrepNotes ?? null,
-          completedAt: null,
-          sessionRating: null,
-        });
-        templatesCreated += 1;
-      }
-    }
-
-    return { drillsCreated, blocksCreated, templatesCreated };
+    return {
+      drillsCreated: res.drillsCreated,
+      blocksCreated: res.blocksCreated,
+      templatesCreated: res.templatesCreated,
+    };
   }
 }

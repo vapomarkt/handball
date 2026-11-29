@@ -30,6 +30,7 @@ export { formatCentsEur } from "../../../src/domain/services/cashbox-service";
 export * from "../../../src/domain/schemas/buffet";
 export * from "../../../src/domain/services/buffet-presets";
 export * from "../../../src/domain/schemas/training";
+export * from "../../../src/domain/schemas/training-library";
 export * from "../../../src/domain/services/training-helpers";
 export {
   buildInviteShareText,

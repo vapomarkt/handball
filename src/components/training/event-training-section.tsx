@@ -6,6 +6,8 @@ import {
   AlertTriangle,
   BookmarkPlus,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Dumbbell,
   ExternalLink,
@@ -23,6 +25,7 @@ import {
   Users,
   Waypoints,
 } from "lucide-react";
+import { DrillDiagramViewer } from "@/components/training/drill-diagram-viewer";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -112,6 +115,7 @@ export function EventTrainingSection({
   // Builder & Delete
   const [builderOpen, setBuilderOpen] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [openDiagramId, setOpenDiagramId] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
     try {
@@ -785,6 +789,44 @@ export function EventTrainingSection({
                         <p className="text-muted-foreground whitespace-pre-wrap">
                           {exercise.description ?? exercise.notes}
                         </p>
+                      )}
+
+                      {exercise.diagramData && exercise.courtMode && (
+                        <div className="pt-0.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setOpenDiagramId(
+                                openDiagramId === exercise.id
+                                  ? null
+                                  : exercise.id
+                              )
+                            }
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline cursor-pointer"
+                          >
+                            {openDiagramId === exercise.id ? (
+                              <>
+                                <ChevronUp className="h-3.5 w-3.5" />
+                                Aufbauskizze ausblenden
+                              </>
+                            ) : (
+                              <>
+                                <ChevronDown className="h-3.5 w-3.5" />
+                                Aufbauskizze anzeigen
+                              </>
+                            )}
+                          </button>
+                          {openDiagramId === exercise.id && (
+                            <div className="pt-2">
+                              <DrillDiagramViewer
+                                courtMode={exercise.courtMode}
+                                diagramData={exercise.diagramData}
+                                variant="interactive"
+                                title={exercise.title}
+                              />
+                            </div>
+                          )}
+                        </div>
                       )}
 
                       {isCoachingStaff && exercise.coachingPoints && (

@@ -4,6 +4,7 @@ import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { ArrowLeft, Dumbbell, Loader2, Printer } from "lucide-react";
+import { DrillDiagramViewer } from "@/components/training/drill-diagram-viewer";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { formatGermanDate, formatGermanTime } from "@/domain/date-time";
@@ -25,6 +26,7 @@ function TrainingPrintContent() {
   const teamId = searchParams.get("teamId") ?? "";
 
   const [variant, setVariant] = useState<PrintVariant>("coach");
+  const [showDiagrams, setShowDiagrams] = useState(true);
   const [event, setEvent] = useState<EventDTO | null>(null);
   const [plan, setPlan] = useState<TrainingPlanDTO | null>(null);
   const [loading, setLoading] = useState(() => Boolean(teamId && eventId));
@@ -88,6 +90,16 @@ function TrainingPrintContent() {
     [plan, event]
   );
 
+  const hasAnyDiagram = useMemo(
+    () =>
+      schedule.some((slot) =>
+        slot.exercises.some(
+          ({ exercise }) => Boolean(exercise.diagramData && exercise.courtMode)
+        )
+      ),
+    [schedule]
+  );
+
   const acceptedSummary = useMemo(() => {
     if (!event) return null;
     const accepted = event.attendances.filter((a) => a.status === "ACCEPTED");
@@ -133,7 +145,7 @@ function TrainingPrintContent() {
     <div className="min-h-screen bg-slate-100 py-6 px-4 text-slate-900 print:bg-white print:p-0">
       {/* Steuerungsleiste (wird beim Drucken ausgeblendet) */}
       <div className="mx-auto mb-5 flex max-w-4xl flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3 shadow-xs print:hidden">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2.5">
           <Button asChild size="sm" variant="outline">
             <Link href="/training">
               <ArrowLeft className="h-4 w-4" />
@@ -150,6 +162,17 @@ function TrainingPrintContent() {
                 <TabsTrigger value="team">Team-Übersicht</TabsTrigger>
               </TabsList>
             </Tabs>
+          )}
+          {hasAnyDiagram && (
+            <label className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={showDiagrams}
+                onChange={(e) => setShowDiagrams(e.target.checked)}
+                className="h-3.5 w-3.5 accent-orange-600"
+              />
+              Aufbauskizzen drucken
+            </label>
           )}
         </div>
 
@@ -282,52 +305,69 @@ function TrainingPrintContent() {
 
               <div className="divide-y divide-slate-200">
                 {slot.exercises.map(({ exercise, clockRange }) => (
-                  <div key={exercise.id} className="p-3 space-y-1 text-xs">
-                    <div className="flex items-baseline justify-between gap-2">
-                      <p className="font-bold text-sm text-slate-900">
-                        {clockRange && (
-                          <span className="font-mono text-xs text-slate-600 mr-2">
-                            {clockRange}
+                  <div
+                    key={exercise.id}
+                    className="p-3 flex items-start justify-between gap-3 text-xs"
+                  >
+                    <div className="space-y-1 min-w-0 flex-1">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <p className="font-bold text-sm text-slate-900">
+                          {clockRange && (
+                            <span className="font-mono text-xs text-slate-600 mr-2">
+                              {clockRange}
+                            </span>
+                          )}
+                          {exercise.title}
+                        </p>
+                        <span className="font-mono font-semibold text-slate-700 shrink-0">
+                          {exercise.durationMinutes} Min.
+                        </span>
+                      </div>
+
+                      {(exercise.description || exercise.notes) && (
+                        <p className="text-slate-800 whitespace-pre-wrap leading-relaxed">
+                          {exercise.description ?? exercise.notes}
+                        </p>
+                      )}
+
+                      <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-[11px] text-slate-700">
+                        {exercise.equipment && (
+                          <span>
+                            <strong>Material:</strong> {exercise.equipment}
                           </span>
                         )}
-                        {exercise.title}
-                      </p>
-                      <span className="font-mono font-semibold text-slate-700 shrink-0">
-                        {exercise.durationMinutes} Min.
-                      </span>
-                    </div>
+                        {exercise.tacticPlayTitle && (
+                          <span>
+                            <strong>Spielzug:</strong> {exercise.tacticPlayTitle}
+                          </span>
+                        )}
+                      </div>
 
-                    {(exercise.description || exercise.notes) && (
-                      <p className="text-slate-800 whitespace-pre-wrap leading-relaxed">
-                        {exercise.description ?? exercise.notes}
-                      </p>
-                    )}
-
-                    <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-[11px] text-slate-700">
-                      {exercise.equipment && (
-                        <span>
-                          <strong>Material:</strong> {exercise.equipment}
-                        </span>
+                      {showCoachDetails && exercise.coachingPoints && (
+                        <p className="text-[11px] text-slate-900 bg-slate-50 border-l-2 border-orange-500 pl-2 py-0.5">
+                          <strong>Coaching-Punkte:</strong>{" "}
+                          {exercise.coachingPoints}
+                        </p>
                       )}
-                      {exercise.tacticPlayTitle && (
-                        <span>
-                          <strong>Spielzug:</strong> {exercise.tacticPlayTitle}
-                        </span>
+
+                      {showCoachDetails && exercise.variations && (
+                        <p className="text-[11px] text-slate-700">
+                          <strong>Variationen:</strong> {exercise.variations}
+                        </p>
                       )}
                     </div>
 
-                    {showCoachDetails && exercise.coachingPoints && (
-                      <p className="text-[11px] text-slate-900 bg-slate-50 border-l-2 border-orange-500 pl-2 py-0.5">
-                        <strong>Coaching-Punkte:</strong>{" "}
-                        {exercise.coachingPoints}
-                      </p>
-                    )}
-
-                    {showCoachDetails && exercise.variations && (
-                      <p className="text-[11px] text-slate-700">
-                        <strong>Variationen:</strong> {exercise.variations}
-                      </p>
-                    )}
+                    {showDiagrams &&
+                      exercise.diagramData &&
+                      exercise.courtMode && (
+                        <DrillDiagramViewer
+                          courtMode={exercise.courtMode}
+                          diagramData={exercise.diagramData}
+                          variant="thumbnail"
+                          title={exercise.title}
+                          className="w-24 h-24 shrink-0 border-slate-300"
+                        />
+                      )}
                   </div>
                 ))}
               </div>

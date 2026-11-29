@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import { useAppContext } from "@/components/providers/app-context";
 import { ApplyTemplateDialog } from "@/components/training/apply-template-dialog";
+import { DrillDiagramViewer } from "@/components/training/drill-diagram-viewer";
 import { DrillFormDialog } from "@/components/training/drill-form-dialog";
 import { EventTrainingSection } from "@/components/training/event-training-section";
 import { TrainingBalanceCard } from "@/components/training/training-balance-card";
@@ -508,6 +509,12 @@ export default function TrainingPage() {
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
+                <DropdownMenuItem asChild>
+                  <Link href="/training/bibliothek">
+                    <BookOpen className="h-4 w-4 text-primary" />
+                    <span>Handball Praxis-Bibliothek stöbern</span>
+                  </Link>
+                </DropdownMenuItem>
                 <DropdownMenuItem
                   disabled={importingStarter}
                   onSelect={() => void handleImportStarterPack()}
@@ -515,9 +522,9 @@ export default function TrainingPage() {
                   {importingStarter ? (
                     <Loader2 className="h-4 w-4 animate-spin text-primary" />
                   ) : (
-                    <Sparkles className="h-4 w-4 text-primary" />
+                    <Sparkles className="h-4 w-4 text-muted-foreground" />
                   )}
-                  <span>Handball-Starterpaket laden</span>
+                  <span>Kompakt-Starterpaket laden</span>
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem asChild>
@@ -545,27 +552,44 @@ export default function TrainingPage() {
         </div>
       )}
 
-      {/* 4 ruhige Segmented Tabs */}
-      <Tabs value={tab} onValueChange={(v) => setTab(v as ActiveTab)}>
-        <TabsList>
-          <TabsTrigger value="sessions">
-            <Calendar className="h-4 w-4" />
-            Einheiten ({trainingEvents.length})
-          </TabsTrigger>
-          <TabsTrigger value="templates">
-            <FileText className="h-4 w-4" />
-            Vorlagen ({templates.length})
-          </TabsTrigger>
-          <TabsTrigger value="blocks">
-            <Layers className="h-4 w-4" />
-            Blöcke ({blocks.length})
-          </TabsTrigger>
-          <TabsTrigger value="drills">
-            <BookOpen className="h-4 w-4" />
-            Übungen ({drills.length})
-          </TabsTrigger>
-        </TabsList>
-      </Tabs>
+      {/* 4 ruhige Segmented Tabs + freiwilliger Zugang zur Praxis-Bibliothek */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Tabs value={tab} onValueChange={(v) => setTab(v as ActiveTab)}>
+          <TabsList>
+            <TabsTrigger value="sessions">
+              <Calendar className="h-4 w-4" />
+              Einheiten ({trainingEvents.length})
+            </TabsTrigger>
+            <TabsTrigger value="templates">
+              <FileText className="h-4 w-4" />
+              Vorlagen ({templates.length})
+            </TabsTrigger>
+            <TabsTrigger value="blocks">
+              <Layers className="h-4 w-4" />
+              Blöcke ({blocks.length})
+            </TabsTrigger>
+            <TabsTrigger value="drills">
+              <BookOpen className="h-4 w-4" />
+              Übungen ({drills.length})
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
+
+        <Button asChild size="sm" variant="outline">
+          <Link
+            href={
+              tab === "templates"
+                ? "/training/bibliothek?tab=templates"
+                : tab === "blocks"
+                  ? "/training/bibliothek?tab=blocks"
+                  : "/training/bibliothek?tab=drills"
+            }
+          >
+            <Sparkles className="h-4 w-4 text-primary" />
+            Praxis-Bibliothek
+          </Link>
+        </Button>
+      </div>
 
       {/* ================================================================ */}
       {/* TAB 1: KONKRETE TRAININGSEINHEITEN & NACHBEREITUNG               */}
@@ -859,16 +883,13 @@ export default function TrainingPage() {
             <EmptyState
               icon={<FileText className="h-5 w-5" />}
               title="Noch keine Trainingsvorlagen"
-              description="Speichere ganze Trainingseinheiten als Vorlage, um sie mit 1 Klick auf beliebige Trainings anzuwenden."
+              description="Speichere ganze Trainingseinheiten als Vorlage oder übernimm fertige 60–90-Minuten-Einheiten aus der Praxis-Bibliothek."
               action={
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={importingStarter}
-                  onClick={() => void handleImportStarterPack()}
-                >
-                  <Sparkles className="h-4 w-4 text-primary" />
-                  Handball-Starterpaket laden
+                <Button asChild size="sm" variant="outline">
+                  <Link href="/training/bibliothek?tab=templates">
+                    <Sparkles className="h-4 w-4 text-primary" />
+                    Vorlagen in Praxis-Bibliothek stöbern
+                  </Link>
                 </Button>
               }
             />
@@ -1061,16 +1082,13 @@ export default function TrainingPage() {
             <EmptyState
               icon={<Layers className="h-5 w-5" />}
               title="Noch keine Übungsblöcke"
-              description="Speichere bewährte Kombinationen aus mehreren Übungen (z. B. Warmup-Routine oder 6:0-Abwehr-Modul) für schnelles Zusammenbauen."
+              description="Speichere bewährte Kombinationen aus mehreren Übungen oder übernimm fertige Bausteine aus der Praxis-Bibliothek."
               action={
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={importingStarter}
-                  onClick={() => void handleImportStarterPack()}
-                >
-                  <Sparkles className="h-4 w-4 text-primary" />
-                  Handball-Starterpaket laden
+                <Button asChild size="sm" variant="outline">
+                  <Link href="/training/bibliothek?tab=blocks">
+                    <Sparkles className="h-4 w-4 text-primary" />
+                    Blöcke in Praxis-Bibliothek stöbern
+                  </Link>
                 </Button>
               }
             />
@@ -1224,17 +1242,14 @@ export default function TrainingPage() {
             <EmptyState
               icon={<BookOpen className="h-5 w-5" />}
               title="Keine Übungen gefunden"
-              description="Lege eigene Übungen an oder lade das Handball-Starterpaket mit 8 bewährten Praxis-Übungen."
+              description="Lege eigene Übungen an oder bediene dich freiwillig aus der kuratierten Handball Praxis-Bibliothek (60 Übungen mit Aufbauskizzen)."
               action={
                 drills.length === 0 ? (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={importingStarter}
-                    onClick={() => void handleImportStarterPack()}
-                  >
-                    <Sparkles className="h-4 w-4 text-primary" />
-                    Handball-Starterpaket laden
+                  <Button asChild size="sm" variant="outline">
+                    <Link href="/training/bibliothek?tab=drills">
+                      <Sparkles className="h-4 w-4 text-primary" />
+                      Praxis-Bibliothek öffnen
+                    </Link>
                   </Button>
                 ) : undefined
               }
@@ -1248,8 +1263,17 @@ export default function TrainingPage() {
                   data-testid={`drill-card-${d.id}`}
                 >
                   <CardContent className="p-4 space-y-2">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="space-y-1 min-w-0">
+                    <div className="flex items-start justify-between gap-2.5">
+                      {d.diagramData && d.courtMode && (
+                        <DrillDiagramViewer
+                          courtMode={d.courtMode}
+                          diagramData={d.diagramData}
+                          variant="thumbnail"
+                          title={d.title}
+                          className="w-16 h-16 shrink-0"
+                        />
+                      )}
+                      <div className="space-y-1 min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <Badge variant="secondary">
                             {TRAINING_PHASE_LABELS[d.phase]}

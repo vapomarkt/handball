@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Loader2, Lock } from "lucide-react";
+import { Loader2, Lock, Trash2 } from "lucide-react";
+import { DrillDiagramViewer } from "@/components/training/drill-diagram-viewer";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -13,7 +14,11 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SelectNative } from "@/components/ui/select-native";
-import type { TacticPlayDTO } from "@/domain/schemas/tactic";
+import type {
+  CourtMode,
+  TacticBoardData,
+  TacticPlayDTO,
+} from "@/domain/schemas/tactic";
 import {
   HALL_SPACE_LABELS,
   HANDBALL_DRILL_TAGS,
@@ -81,6 +86,12 @@ export function DrillFormDialog({
   const [referenceUrl, setReferenceUrl] = useState(drill?.referenceUrl ?? "");
   const [tacticPlayId, setTacticPlayId] = useState(drill?.tacticPlayId ?? "");
   const [tags, setTags] = useState<string[]>(drill?.tags ?? []);
+  const [courtMode, setCourtMode] = useState<CourtMode | null>(
+    drill?.courtMode ?? null
+  );
+  const [diagramData, setDiagramData] = useState<TacticBoardData | null>(
+    drill?.diagramData ?? null
+  );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -110,6 +121,8 @@ export function DrillFormDialog({
         coachingPoints: coachingPoints || null,
         variations: variations || null,
         referenceUrl: referenceUrl || null,
+        courtMode,
+        diagramData,
         tacticPlayId: tacticPlayId || null,
         tags,
       };
@@ -139,7 +152,7 @@ export function DrillFormDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl">
+      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
             {isEditing ? "Übung bearbeiten" : "Neue Handball-Übung"}
@@ -151,6 +164,34 @@ export function DrillFormDialog({
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-4">
+          {diagramData && courtMode && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <Label className="text-xs font-semibold">
+                  Handballfeld-Aufbauskizze
+                </Label>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 text-xs text-muted-foreground hover:text-destructive"
+                  onClick={() => {
+                    setCourtMode(null);
+                    setDiagramData(null);
+                  }}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Skizze entfernen
+                </Button>
+              </div>
+              <DrillDiagramViewer
+                courtMode={courtMode}
+                diagramData={diagramData}
+                variant="interactive"
+                title={title}
+              />
+            </div>
+          )}
           <div className="grid gap-3 sm:grid-cols-3">
             <div className="space-y-1 sm:col-span-2">
               <Label htmlFor="drill-title">Titel *</Label>

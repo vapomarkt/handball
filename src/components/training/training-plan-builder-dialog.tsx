@@ -38,6 +38,13 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SelectNative } from "@/components/ui/select-native";
+import {
+  computeLibraryBlockSummary,
+  filterLibraryBlocks,
+  filterLibraryDrills,
+  libraryBlockToPlanBlock,
+  libraryDrillToExerciseItem,
+} from "@/domain/data/handball-library";
 import { formatGermanDate, formatGermanTime } from "@/domain/date-time";
 import type { EventDTO } from "@/domain/schemas/event";
 import { isCoachingStaffMember } from "@/domain/schemas/handball";
@@ -62,6 +69,11 @@ import {
   type TrainingPlanDTO,
   type TrainingScope,
 } from "@/domain/schemas/training";
+import {
+  LIBRARY_METHODOLOGY_SHORT_LABELS,
+  type LibraryBlock,
+  type LibraryDrill,
+} from "@/domain/schemas/training-library";
 import {
   aggregateTrainingEquipment,
   computeBlocksTotalMinutes,
@@ -242,9 +254,15 @@ export function TrainingPlanBuilderDialog({
 
   // Picker & inline helpers
   const [blockPickerOpen, setBlockPickerOpen] = useState(false);
+  const [blockPickerSource, setBlockPickerSource] = useState<"own" | "catalog">(
+    libraryBlocks.length > 0 ? "own" : "catalog"
+  );
   const [blockSearch, setBlockSearch] = useState("");
   const [drillPickerBlockId, setDrillPickerBlockId] = useState<string | null>(
     null
+  );
+  const [drillPickerSource, setDrillPickerSource] = useState<"own" | "catalog">(
+    drills.length > 0 ? "own" : "catalog"
   );
   const [drillSearch, setDrillSearch] = useState("");
   const [expandedExerciseId, setExpandedExerciseId] = useState<string | null>(
@@ -289,6 +307,11 @@ export function TrainingPlanBuilderDialog({
     );
   }, [libraryBlocks, blockSearch]);
 
+  const filteredCatalogBlocks = useMemo(
+    () => filterLibraryBlocks({ query: blockSearch }),
+    [blockSearch]
+  );
+
   const filteredDrills = useMemo(() => {
     const q = drillSearch.trim().toLowerCase();
     if (!q) return drills;
@@ -299,6 +322,11 @@ export function TrainingPlanBuilderDialog({
         (d.equipment ?? "").toLowerCase().includes(q)
     );
   }, [drills, drillSearch]);
+
+  const filteredCatalogDrills = useMemo(
+    () => filterLibraryDrills({ query: drillSearch }),
+    [drillSearch]
+  );
 
   function toggleTag(tag: string) {
     setTags((prev) =>
@@ -339,6 +367,15 @@ export function TrainingPlanBuilderDialog({
     ]);
     setBlockPickerOpen(false);
     setFeedback(`Block „${libBlock.title}“ eingefügt.`);
+  }
+
+  function insertCatalogBlock(catBlock: LibraryBlock) {
+    setBlocks((prev) => [
+      ...prev,
+      libraryBlockToPlanBlock(catBlock, `${Date.now()}-${prev.length}`),
+    ]);
+    setBlockPickerOpen(false);
+    setFeedback(`Praxis-Block „${catBlock.title}“ direkt eingefügt.`);
   }
 
   function moveBlock(index: number, delta: -1 | 1) {
@@ -382,6 +419,17 @@ export function TrainingPlanBuilderDialog({
     if (drill) {
       setDrillPickerBlockId(null);
     }
+  }
+
+  function addCatalogExerciseToBlock(blockId: string, drill: LibraryDrill) {
+    updateBlock(blockId, (b) => ({
+      ...b,
+      exercises: [
+        ...b.exercises,
+        libraryDrillToExerciseItem(drill, `${Date.now()}-${b.exercises.length}`),
+      ],
+    }));
+    setDrillPickerBlockId(null);
   }
 
   function moveExercise(blockId: string, exIdx: number, delta: -1 | 1) {
@@ -709,17 +757,15 @@ export function TrainingPlanBuilderDialog({
                 </Badge>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
-                {libraryBlocks.length > 0 && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => setBlockPickerOpen((v) => !v)}
-                  >
-                    <Layers className="h-3.5 w-3.5 text-primary" />
-                    Block aus Bibliothek
-                  </Button>
-                )}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setBlockPickerOpen((v) => !v)}
+                >
+                  <Layers className="h-3.5 w-3.5 text-primary" />
+                  Block aus Bibliothek
+                </Button>
                 <Button
                   type="button"
                   size="sm"
@@ -732,41 +778,103 @@ export function TrainingPlanBuilderDialog({
               </div>
             </div>
 
-            {/* Bibliotheks-Block-Picker */}
+            {/* Bibliotheks-Block-Picker (Eigene & Praxis-Bibliothek) */}
             {blockPickerOpen && (
               <div className="rounded-xl border border-primary/30 bg-primary/5 p-3 space-y-2">
-                <div className="relative">
-                  <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
-                  <Input
-                    value={blockSearch}
-                    onChange={(e) => setBlockSearch(e.target.value)}
-                    placeholder="Gespeicherten Block suchen…"
-                    className="h-8 pl-8 text-xs bg-background"
-                  />
-                </div>
-                <div className="grid gap-1.5 sm:grid-cols-2 max-h-40 overflow-y-auto">
-                  {filteredLibraryBlocks.map((lb) => (
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="inline-flex rounded-lg border border-border bg-muted/70 p-0.5 text-[11px] font-semibold">
                     <button
-                      key={lb.id}
                       type="button"
-                      onClick={() => insertLibraryBlock(lb)}
-                      className="rounded-lg border border-border bg-card p-2 text-left hover:border-primary transition-colors cursor-pointer"
+                      onClick={() => setBlockPickerSource("own")}
+                      className={`rounded-md px-2 py-1 transition-colors cursor-pointer ${
+                        blockPickerSource === "own"
+                          ? "bg-card text-foreground shadow-xs"
+                          : "text-muted-foreground hover:text-foreground"
+                      }`}
                     >
-                      <div className="flex items-center justify-between gap-1 text-xs font-semibold">
-                        <span className="truncate">{lb.title}</span>
-                        <span className="font-mono text-muted-foreground shrink-0">
-                          {lb.totalDurationMinutes}m
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-muted-foreground truncate">
-                        {lb.items.length} Übungen ·{" "}
-                        {TRAINING_PHASE_LABELS[lb.phase]}
-                      </p>
+                      Eigene ({libraryBlocks.length})
                     </button>
-                  ))}
-                  {filteredLibraryBlocks.length === 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setBlockPickerSource("catalog")}
+                      className={`rounded-md px-2 py-1 transition-colors cursor-pointer ${
+                        blockPickerSource === "catalog"
+                          ? "bg-card text-foreground shadow-xs"
+                          : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      Praxis-Bibliothek
+                    </button>
+                  </div>
+                  <div className="relative flex-1 min-w-[160px]">
+                    <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
+                    <Input
+                      value={blockSearch}
+                      onChange={(e) => setBlockSearch(e.target.value)}
+                      placeholder={
+                        blockPickerSource === "own"
+                          ? "Gespeicherten Block suchen…"
+                          : "Praxis-Block suchen…"
+                      }
+                      className="h-8 pl-8 text-xs bg-background"
+                    />
+                  </div>
+                </div>
+                <div className="grid gap-1.5 sm:grid-cols-2 max-h-44 overflow-y-auto">
+                  {blockPickerSource === "own" ? (
+                    filteredLibraryBlocks.length > 0 ? (
+                      filteredLibraryBlocks.map((lb) => (
+                        <button
+                          key={lb.id}
+                          type="button"
+                          onClick={() => insertLibraryBlock(lb)}
+                          className="rounded-lg border border-border bg-card p-2 text-left hover:border-primary transition-colors cursor-pointer"
+                        >
+                          <div className="flex items-center justify-between gap-1 text-xs font-semibold">
+                            <span className="truncate">{lb.title}</span>
+                            <span className="font-mono text-muted-foreground shrink-0">
+                              {lb.totalDurationMinutes}m
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-muted-foreground truncate">
+                            {lb.items.length} Übungen ·{" "}
+                            {TRAINING_PHASE_LABELS[lb.phase]}
+                          </p>
+                        </button>
+                      ))
+                    ) : (
+                      <p className="text-xs text-muted-foreground sm:col-span-2">
+                        {libraryBlocks.length === 0
+                          ? "Noch keine eigenen Blöcke – wechsle auf „Praxis-Bibliothek“."
+                          : "Kein passender eigener Block gefunden."}
+                      </p>
+                    )
+                  ) : filteredCatalogBlocks.length > 0 ? (
+                    filteredCatalogBlocks.map((cb) => {
+                      const summary = computeLibraryBlockSummary(cb);
+                      return (
+                        <button
+                          key={cb.catalogKey}
+                          type="button"
+                          onClick={() => insertCatalogBlock(cb)}
+                          className="rounded-lg border border-border bg-card p-2 text-left hover:border-primary transition-colors cursor-pointer"
+                        >
+                          <div className="flex items-center justify-between gap-1 text-xs font-semibold">
+                            <span className="truncate">{cb.title}</span>
+                            <span className="font-mono text-muted-foreground shrink-0">
+                              {summary.totalDurationMinutes}m
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-muted-foreground truncate">
+                            {LIBRARY_METHODOLOGY_SHORT_LABELS[cb.methodology]} ·{" "}
+                            {summary.exerciseCount} Übungen
+                          </p>
+                        </button>
+                      );
+                    })
+                  ) : (
                     <p className="text-xs text-muted-foreground sm:col-span-2">
-                      Kein passender Block gefunden.
+                      Kein passender Block in der Praxis-Bibliothek gefunden.
                     </p>
                   )}
                 </div>
@@ -1130,26 +1238,22 @@ export function TrainingPlanBuilderDialog({
                         );
                       })}
 
-                      {/* Übung hinzufügen (Bibliothek oder ad-hoc) */}
+                      {/* Übung hinzufügen (Eigene, Praxis-Bibliothek oder ad-hoc) */}
                       <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                        {drills.length > 0 && (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="ghost"
-                            className="h-7 text-xs px-2"
-                            onClick={() =>
-                              setDrillPickerBlockId(
-                                drillPickerBlockId === block.id
-                                  ? null
-                                  : block.id
-                              )
-                            }
-                          >
-                            <Search className="h-3 w-3 text-primary" />
-                            Aus Übungsbibliothek
-                          </Button>
-                        )}
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 text-xs px-2"
+                          onClick={() =>
+                            setDrillPickerBlockId(
+                              drillPickerBlockId === block.id ? null : block.id
+                            )
+                          }
+                        >
+                          <Search className="h-3 w-3 text-primary" />
+                          Aus Bibliothek
+                        </Button>
                         <Button
                           type="button"
                           size="sm"
@@ -1164,36 +1268,108 @@ export function TrainingPlanBuilderDialog({
 
                       {drillPickerBlockId === block.id && (
                         <div className="rounded-lg border border-primary/30 bg-background p-2 space-y-2">
-                          <Input
-                            value={drillSearch}
-                            onChange={(e) => setDrillSearch(e.target.value)}
-                            placeholder="Übung nach Titel, Tag oder Material suchen…"
-                            className="h-8 text-xs"
-                          />
-                          <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto">
-                            {filteredDrills.slice(0, 12).map((d) => {
-                              const warn =
-                                acceptedPlayersInfo != null &&
-                                d.minPlayers != null &&
-                                d.minPlayers > acceptedPlayersInfo.accepted;
-                              return (
-                                <button
-                                  key={d.id}
-                                  type="button"
-                                  onClick={() =>
-                                    addExerciseToBlock(block.id, d)
-                                  }
-                                  className={`rounded-md border px-2 py-1 text-xs cursor-pointer transition-colors ${
-                                    warn
-                                      ? "border-amber-300 bg-amber-50/70 text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
-                                      : "border-border bg-muted/40 hover:border-primary"
-                                  }`}
-                                >
-                                  + {d.title} ({d.durationMinutes}m)
-                                  {warn ? ` ⚠ ab ${d.minPlayers}` : ""}
-                                </button>
-                              );
-                            })}
+                          <div className="flex flex-wrap items-center gap-2">
+                            <div className="inline-flex rounded-lg border border-border bg-muted/60 p-0.5 text-[11px] font-semibold">
+                              <button
+                                type="button"
+                                onClick={() => setDrillPickerSource("own")}
+                                className={`rounded-md px-2 py-0.5 transition-colors cursor-pointer ${
+                                  drillPickerSource === "own"
+                                    ? "bg-card text-foreground shadow-xs"
+                                    : "text-muted-foreground hover:text-foreground"
+                                }`}
+                              >
+                                Eigene ({drills.length})
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setDrillPickerSource("catalog")}
+                                className={`rounded-md px-2 py-0.5 transition-colors cursor-pointer ${
+                                  drillPickerSource === "catalog"
+                                    ? "bg-card text-foreground shadow-xs"
+                                    : "text-muted-foreground hover:text-foreground"
+                                }`}
+                              >
+                                Praxis-Bibliothek
+                              </button>
+                            </div>
+                            <Input
+                              value={drillSearch}
+                              onChange={(e) => setDrillSearch(e.target.value)}
+                              placeholder={
+                                drillPickerSource === "own"
+                                  ? "Eigene Übung suchen…"
+                                  : "Praxis-Bibliothek durchsuchen…"
+                              }
+                              className="h-8 text-xs flex-1 min-w-[150px]"
+                            />
+                          </div>
+                          <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto">
+                            {drillPickerSource === "own" ? (
+                              filteredDrills.length > 0 ? (
+                                filteredDrills.slice(0, 12).map((d) => {
+                                  const warn =
+                                    acceptedPlayersInfo != null &&
+                                    d.minPlayers != null &&
+                                    d.minPlayers > acceptedPlayersInfo.accepted;
+                                  return (
+                                    <button
+                                      key={d.id}
+                                      type="button"
+                                      onClick={() =>
+                                        addExerciseToBlock(block.id, d)
+                                      }
+                                      className={`rounded-md border px-2 py-1 text-xs cursor-pointer transition-colors ${
+                                        warn
+                                          ? "border-amber-300 bg-amber-50/70 text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
+                                          : "border-border bg-muted/40 hover:border-primary"
+                                      }`}
+                                    >
+                                      + {d.title} ({d.durationMinutes}m)
+                                      {warn ? ` ⚠ ab ${d.minPlayers}` : ""}
+                                    </button>
+                                  );
+                                })
+                              ) : (
+                                <span className="text-xs text-muted-foreground">
+                                  {drills.length === 0
+                                    ? "Noch keine eigenen Übungen – wechsle auf „Praxis-Bibliothek“."
+                                    : "Keine passende eigene Übung gefunden."}
+                                </span>
+                              )
+                            ) : filteredCatalogDrills.length > 0 ? (
+                              filteredCatalogDrills.slice(0, 12).map((d) => {
+                                const warn =
+                                  acceptedPlayersInfo != null &&
+                                  d.minPlayers > acceptedPlayersInfo.accepted;
+                                return (
+                                  <button
+                                    key={d.catalogKey}
+                                    type="button"
+                                    onClick={() =>
+                                      addCatalogExerciseToBlock(block.id, d)
+                                    }
+                                    className={`rounded-md border px-2 py-1 text-xs cursor-pointer transition-colors ${
+                                      warn
+                                        ? "border-amber-300 bg-amber-50/70 text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
+                                        : "border-border bg-muted/40 hover:border-primary"
+                                    }`}
+                                  >
+                                    + {d.title} ({d.durationMinutes}m ·{" "}
+                                    {
+                                      LIBRARY_METHODOLOGY_SHORT_LABELS[
+                                        d.methodology
+                                      ]
+                                    }
+                                    ){warn ? ` ⚠ ab ${d.minPlayers}` : ""}
+                                  </button>
+                                );
+                              })
+                            ) : (
+                              <span className="text-xs text-muted-foreground">
+                                Keine passende Übung in der Praxis-Bibliothek.
+                              </span>
+                            )}
                           </div>
                         </div>
                       )}

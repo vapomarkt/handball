@@ -28,6 +28,7 @@ function mapTacticPlay(row: {
   id: string;
   clubId: string;
   teamId: string;
+  catalogKey: string | null;
   title: string;
   description: string | null;
   category: TacticPlayDTO["category"];
@@ -47,6 +48,7 @@ function mapTacticPlay(row: {
     id: row.id,
     clubId: row.clubId,
     teamId: row.teamId,
+    catalogKey: row.catalogKey ?? null,
     title: row.title,
     description: row.description,
     category: row.category,
@@ -89,6 +91,7 @@ export class PrismaTacticRepository implements TacticRepository {
       data: {
         clubId,
         teamId,
+        catalogKey: input.catalogKey ?? null,
         createdByUserId: userId,
         title: input.title,
         description: input.description ?? null,

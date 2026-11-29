@@ -1,4 +1,4 @@
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import {
   CreateTrainingPlanRecordInput,
   DutyRepository,
@@ -14,6 +14,7 @@ import {
   WorkDutyAssignmentDTO,
   WorkDutyDTO,
 } from "@/domain/schemas/duty";
+import { TacticBoardDataSchema } from "@/domain/schemas/tactic";
 import {
   CarryOverNoteDTO,
   CreateDrillInput,
@@ -421,10 +422,16 @@ type PrismaTrainingPlanRow = NonNullable<
 >;
 
 function mapDrill(d: PrismaDrillRow): DrillDTO {
+  const parsedDiagram =
+    d.diagramData != null
+      ? TacticBoardDataSchema.safeParse(d.diagramData)
+      : null;
+
   return {
     id: d.id,
     clubId: d.clubId,
     teamId: d.teamId,
+    catalogKey: d.catalogKey ?? null,
     scope: d.teamId === null ? "CLUB" : "TEAM",
     ownerTeamName: d.team?.name ?? null,
     title: d.title,
@@ -440,6 +447,8 @@ function mapDrill(d: PrismaDrillRow): DrillDTO {
     tags: d.tags,
     equipment: d.equipment,
     referenceUrl: d.referenceUrl,
+    courtMode: d.courtMode ?? null,
+    diagramData: parsedDiagram?.success ? parsedDiagram.data : null,
     tacticPlayId: d.tacticPlayId,
     tacticPlayTitle: d.tacticPlay?.title ?? null,
     createdAt: d.createdAt.toISOString(),
@@ -457,6 +466,7 @@ function mapBlock(b: PrismaBlockRow): TrainingBlockDTO {
     id: b.id,
     clubId: b.clubId,
     teamId: b.teamId,
+    catalogKey: b.catalogKey ?? null,
     scope: b.teamId === null ? "CLUB" : "TEAM",
     ownerTeamName: b.team?.name ?? null,
     title: b.title,
@@ -517,6 +527,7 @@ function mapTrainingPlan(p: PrismaTrainingPlanRow): TrainingPlanDTO {
         }
       : null,
     sourceTemplateId: p.sourceTemplateId,
+    catalogKey: p.catalogKey ?? null,
     isTemplate: p.isTemplate,
     scope: p.scope,
     status: p.status,
@@ -575,6 +586,7 @@ export class PrismaTrainingRepository implements TrainingRepository {
       data: {
         clubId,
         teamId,
+        catalogKey: input.catalogKey ?? null,
         createdByUserId: userId,
         updatedByUserId: userId,
         title: input.title,
@@ -590,6 +602,13 @@ export class PrismaTrainingRepository implements TrainingRepository {
         tags: input.tags,
         equipment: input.equipment ?? null,
         referenceUrl: input.referenceUrl ?? null,
+        courtMode: input.courtMode ?? null,
+        diagramData:
+          input.diagramData !== undefined
+            ? input.diagramData === null
+              ? Prisma.DbNull
+              : (input.diagramData as unknown as Prisma.InputJsonValue)
+            : undefined,
         tacticPlayId: input.tacticPlayId ?? null,
       },
       include: DRILL_INCLUDE,
@@ -641,6 +660,17 @@ export class PrismaTrainingRepository implements TrainingRepository {
         ...(input.referenceUrl !== undefined
           ? { referenceUrl: input.referenceUrl }
           : {}),
+        ...(input.courtMode !== undefined
+          ? { courtMode: input.courtMode }
+          : {}),
+        ...(input.diagramData !== undefined
+          ? {
+              diagramData:
+                input.diagramData === null
+                  ? Prisma.DbNull
+                  : (input.diagramData as unknown as Prisma.InputJsonValue),
+            }
+          : {}),
         ...(input.tacticPlayId !== undefined
           ? { tacticPlayId: input.tacticPlayId }
           : {}),
@@ -688,6 +718,7 @@ export class PrismaTrainingRepository implements TrainingRepository {
       data: {
         clubId,
         teamId,
+        catalogKey: input.catalogKey ?? null,
         createdByUserId: userId,
         updatedByUserId: userId,
         title: input.title,
@@ -818,6 +849,7 @@ export class PrismaTrainingRepository implements TrainingRepository {
         updatedByName: input.updatedByName,
         eventId: input.eventId,
         sourceTemplateId: input.sourceTemplateId,
+        catalogKey: input.catalogKey ?? null,
         isTemplate: input.isTemplate,
         scope: input.scope,
         status: input.status,

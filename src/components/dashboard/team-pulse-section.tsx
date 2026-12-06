@@ -10,6 +10,7 @@ import {
   Megaphone,
   Pin,
 } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import {
   Card,
   CardContent,
@@ -22,12 +23,14 @@ import type {
   TeamAnnouncementDTO,
   TeamPollDTO,
 } from "@/domain/schemas/community";
+import { isAnnouncementFresh } from "@/domain/services/player-dashboard";
 import { cn } from "@/lib/utils";
 
 interface TeamPulseSectionProps {
   teamId: string;
   announcements: TeamAnnouncementDTO[];
   openPolls: TeamPollDTO[];
+  nowMs?: number;
   onPollUpdated: (updatedPoll: TeamPollDTO) => void;
 }
 
@@ -39,6 +42,7 @@ export function TeamPulseSection({
   teamId,
   announcements,
   openPolls,
+  nowMs,
   onPollUpdated,
 }: TeamPulseSectionProps) {
   const [votingKey, setVotingKey] = useState<string | null>(null);
@@ -223,36 +227,49 @@ export function TeamPulseSection({
             </div>
           </CardHeader>
           <CardContent className="pt-0 divide-y divide-border">
-            {announcements.map((ann) => (
-              <Link
-                key={ann.id}
-                href="/kasse"
-                className="group block py-2.5 first:pt-0 last:pb-0 space-y-1"
-              >
-                <div className="flex items-center gap-1.5 min-w-0">
-                  {ann.isPinned && (
-                    <Pin className="h-3.5 w-3.5 text-primary shrink-0" />
-                  )}
-                  <p className="text-sm font-semibold text-foreground truncate group-hover:text-primary transition-colors">
-                    {ann.title}
+            {announcements.map((ann) => {
+              const isFresh = isAnnouncementFresh(ann, nowMs);
+              return (
+                <Link
+                  key={ann.id}
+                  href="/kasse"
+                  className="group block py-2.5 first:pt-0 last:pb-0 space-y-1"
+                >
+                  <div className="flex items-center justify-between gap-2 min-w-0">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      {ann.isPinned && (
+                        <Pin className="h-3.5 w-3.5 text-primary shrink-0" />
+                      )}
+                      <p className="text-sm font-semibold text-foreground truncate group-hover:text-primary transition-colors">
+                        {ann.title}
+                      </p>
+                    </div>
+                    {isFresh && (
+                      <Badge
+                        variant="outline"
+                        className="shrink-0 border-primary/35 bg-primary/10 px-1.5 py-0 text-[10px] font-semibold text-primary"
+                      >
+                        Neu
+                      </Badge>
+                    )}
+                  </div>
+                  <p className="text-xs text-muted-foreground line-clamp-2 whitespace-pre-line">
+                    {ann.body}
                   </p>
-                </div>
-                <p className="text-xs text-muted-foreground line-clamp-2 whitespace-pre-line">
-                  {ann.body}
-                </p>
-                <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                  <UserAvatar
-                    src={ann.authorAvatarUrl}
-                    name={ann.authorName}
-                    size="2xs"
-                    decorative
-                  />
-                  <span className="truncate">
-                    {ann.authorName} · {formatNewsDate(ann.createdAt)}
-                  </span>
-                </div>
-              </Link>
-            ))}
+                  <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                    <UserAvatar
+                      src={ann.authorAvatarUrl}
+                      name={ann.authorName}
+                      size="2xs"
+                      decorative
+                    />
+                    <span className="truncate">
+                      {ann.authorName} · {formatNewsDate(ann.createdAt)}
+                    </span>
+                  </div>
+                </Link>
+              );
+            })}
           </CardContent>
         </Card>
       )}

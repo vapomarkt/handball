@@ -9,10 +9,17 @@ import {
   applyOptimisticRsvpToEvents,
   buildVenueMapsHref,
   getDashboardAnnouncements,
+  getDashboardFollowUpEvents,
+  getDutyUrgencyLabel,
   getMemberRsvpStatus,
+  getNextUpcomingMatch,
   getOpenUnvotedPolls,
   getPersonalUpcomingDuties,
+  getPlayerSeasonSummary,
+  getRsvpDeadlineState,
+  getTeamDutySwapRequestsForViewer,
   getUpcomingEvents,
+  isAnnouncementFresh,
   isAnyMemberNominated,
   isEventRsvpLocked,
 } from "@/domain/services/player-dashboard";
@@ -437,5 +444,274 @@ describe("player-dashboard domain helpers", () => {
     ).toBeNull();
 
     expect(buildVenueMapsHref(null)).toBeNull();
+  });
+
+  it("ermittelt nächstes Punktspiel getrennt vom Training und verhindert Duplikate in Folge-Terminen", () => {
+    const training = makeEvent({
+      id: "ev-train",
+      type: "TRAINING",
+      startAt: "2026-11-29T18:00:00.000Z",
+    });
+    const match1 = makeEvent({
+      id: "ev-match-1",
+      type: "MATCH",
+      startAt: "2026-12-01T17:00:00.000Z",
+      matchDetails: {
+        id: "md-1",
+        eventId: "ev-match-1",
+        opponentName: "TV Beispiel",
+        isHome: false,
+        throwOffAt: "2026-12-01T17:00:00.000Z",
+        jerseyColor: "Weiß",
+        jerseySetId: null,
+        jerseySet: null,
+        refereeNote: null,
+        nominatedMemberIds: [],
+        homeScoreHalf: null,
+        awayScoreHalf: null,
+        homeScoreFull: null,
+        awayScoreFull: null,
+        scoreManuallyEdited: false,
+        officialHomeScoreHalf: null,
+        officialAwayScoreHalf: null,
+        officialHomeScoreFull: null,
+        officialAwayScoreFull: null,
+      },
+    });
+    const training2 = makeEvent({
+      id: "ev-train-2",
+      type: "TRAINING",
+      startAt: "2026-12-03T18:00:00.000Z",
+    });
+
+    const upcoming = [training, match1, training2];
+    const nextMatch = getNextUpcomingMatch(upcoming, training.id);
+    expect(nextMatch?.id).toBe("ev-match-1");
+    expect(getNextUpcomingMatch([match1, training2], match1.id)).toBeNull();
+
+    const followUp = getDashboardFollowUpEvents(upcoming, [
+      training.id,
+      nextMatch?.id,
+    ]);
+    expect(followUp.map((e) => e.id)).toEqual(["ev-train-2"]);
+  });
+
+  it("erkennt offene RSVP-Fristen (dringend vs. normal vs. bereits beantwortet) und frische Team-News", () => {
+    const urgent = makeEvent({
+      rsvpDeadlineAt: "2026-11-28T20:00:00.000Z", // +8h
+    });
+    const relaxed = makeEvent({
+      rsvpDeadlineAt: "2026-12-02T18:00:00.000Z", // +4 Tage
+    });
+    const expired = makeEvent({
+      rsvpDeadlineAt: "2026-11-28T10:00:00.000Z", // -2h
+    });
+
+    expect(getRsvpDeadlineState(urgent, "PENDING", BASE_NOW)).toEqual({
+      deadlineAt: "2026-11-28T20:00:00.000Z",
+      isUrgent: true,
+      isExpired: false,
+    });
+    expect(getRsvpDeadlineState(urgent, "ACCEPTED", BASE_NOW)).toBeNull();
+    expect(getRsvpDeadlineState(relaxed, "PENDING", BASE_NOW)).toEqual({
+      deadlineAt: "2026-12-02T18:00:00.000Z",
+      isUrgent: false,
+      isExpired: false,
+    });
+    expect(getRsvpDeadlineState(expired, "PENDING", BASE_NOW)).toEqual({
+      deadlineAt: "2026-11-28T10:00:00.000Z",
+      isUrgent: false,
+      isExpired: true,
+    });
+
+    expect(
+      isAnnouncementFresh({ createdAt: "2026-11-26T18:00:00.000Z" }, BASE_NOW)
+    ).toBe(true);
+    expect(
+      isAnnouncementFresh({ createdAt: "2026-11-20T18:00:00.000Z" }, BASE_NOW)
+    ).toBe(false);
+  });
+
+  it("erkennt Heute/Morgen-Dringlichkeit und zählt fremde Tauschgesuche im Team", () => {
+    expect(getDutyUrgencyLabel("2026-11-28T18:00:00.000Z", BASE_NOW)).toBe(
+      "Heute"
+    );
+    expect(getDutyUrgencyLabel("2026-11-29T09:00:00.000Z", BASE_NOW)).toBe(
+      "Morgen"
+    );
+    expect(
+      getDutyUrgencyLabel("2026-12-02T18:00:00.000Z", BASE_NOW)
+    ).toBeNull();
+
+    const duties: WorkDutyDTO[] = [
+      makeDuty({
+        id: "d-teammate-swap",
+        teamId: "team-1",
+        startAt: "2026-12-01T17:00:00.000Z",
+        assignments: [
+          {
+            id: "a-other",
+            dutyId: "d-teammate-swap",
+            assignedMemberId: "m-other",
+            assignedMemberFirstName: "Tim",
+            assignedMemberLastName: "Spieler",
+            assignedMemberUserId: "u-other",
+            assignedMemberTeamName: "1. Herren",
+            status: "SWAP_REQUESTED",
+            swapNote: "Spätschicht",
+            completedAt: null,
+          },
+          {
+            id: "a-self",
+            dutyId: "d-teammate-swap",
+            assignedMemberId: "m-self",
+            assignedMemberFirstName: "Max",
+            assignedMemberLastName: "Muster",
+            assignedMemberUserId: "u-1",
+            assignedMemberTeamName: "1. Herren",
+            status: "SWAP_REQUESTED",
+            swapNote: null,
+            completedAt: null,
+          },
+        ],
+      }),
+      makeDuty({
+        id: "d-other-team",
+        teamId: "team-2",
+        assignedTeamId: "team-2",
+        startAt: "2026-12-01T17:00:00.000Z",
+        assignments: [
+          {
+            id: "a-other-team",
+            dutyId: "d-other-team",
+            assignedMemberId: "m-x",
+            assignedMemberFirstName: "Eva",
+            assignedMemberLastName: "Andere",
+            assignedMemberUserId: "u-x",
+            assignedMemberTeamName: "1. Damen",
+            status: "SWAP_REQUESTED",
+            swapNote: null,
+            completedAt: null,
+          },
+        ],
+      }),
+    ];
+
+    expect(
+      getTeamDutySwapRequestsForViewer(duties, {
+        teamId: "team-1",
+        userId: "u-1",
+        memberId: "m-self",
+        linkedChildIds: new Set(),
+        nowMs: BASE_NOW,
+      })
+    ).toBe(1);
+  });
+
+  it("berechnet Handball-Saisonbilanz (2-Punkte-Regel), Tordifferenz, letztes Spiel und 5er-Formkurve", () => {
+    expect(getPlayerSeasonSummary([makeEvent()])).toBeNull();
+
+    const makeScoredMatch = (
+      id: string,
+      startAt: string,
+      opponentName: string,
+      isHome: boolean,
+      homeScoreFull: number,
+      awayScoreFull: number,
+      homeScoreHalf: number | null = null,
+      awayScoreHalf: number | null = null,
+      isCancelled = false
+    ) =>
+      makeEvent({
+        id,
+        type: "MATCH",
+        startAt,
+        isCancelled,
+        matchDetails: {
+          id: `md-${id}`,
+          eventId: id,
+          opponentName,
+          isHome,
+          throwOffAt: startAt,
+          jerseyColor: null,
+          jerseySetId: null,
+          jerseySet: null,
+          refereeNote: null,
+          nominatedMemberIds: [],
+          homeScoreHalf,
+          awayScoreHalf,
+          homeScoreFull,
+          awayScoreFull,
+          scoreManuallyEdited: false,
+          officialHomeScoreHalf: null,
+          officialAwayScoreHalf: null,
+          officialHomeScoreFull: null,
+          officialAwayScoreFull: null,
+        },
+      });
+
+    const summary = getPlayerSeasonSummary([
+      makeScoredMatch("m-1", "2026-10-01T17:00:00.000Z", "HSV 1", true, 30, 25),
+      makeScoredMatch("m-2", "2026-10-08T17:00:00.000Z", "HSV 2", false, 28, 22), // Auswärtsniederlage
+      makeScoredMatch("m-3", "2026-10-15T17:00:00.000Z", "HSV 3", true, 24, 24), // Remis
+      makeScoredMatch("m-4", "2026-10-22T17:00:00.000Z", "HSV 4", false, 21, 27), // Auswärtssieg
+      makeScoredMatch("m-5", "2026-10-29T17:00:00.000Z", "HSV 5", true, 31, 26), // Heimsieg
+      makeScoredMatch(
+        "m-6",
+        "2026-11-05T17:00:00.000Z",
+        "TV Finale",
+        false,
+        24,
+        29,
+        11,
+        15
+      ), // Auswärtssieg
+      makeScoredMatch(
+        "m-cancelled",
+        "2026-11-12T17:00:00.000Z",
+        "Abgesagt",
+        true,
+        10,
+        0,
+        null,
+        null,
+        true
+      ),
+    ]);
+
+    expect(summary).not.toBeNull();
+    expect(summary).toMatchObject({
+      played: 6,
+      wins: 4,
+      draws: 1,
+      losses: 1,
+      plusPoints: 9,
+      minusPoints: 3,
+      goalsFor: 30 + 22 + 24 + 27 + 31 + 29,
+      goalsAgainst: 25 + 28 + 24 + 21 + 26 + 24,
+      goalDiff: 15,
+    });
+    expect(summary?.lastMatch).toMatchObject({
+      eventId: "m-6",
+      opponentName: "TV Finale",
+      isHome: false,
+      outcome: "WIN",
+      scoreText: "24:29",
+      scoreWithHalfText: "24:29 (11:15)",
+    });
+    expect(summary?.recentForm.map((m) => m.eventId)).toEqual([
+      "m-2",
+      "m-3",
+      "m-4",
+      "m-5",
+      "m-6",
+    ]);
+    expect(summary?.recentForm.map((m) => m.outcome)).toEqual([
+      "LOSS",
+      "DRAW",
+      "WIN",
+      "WIN",
+      "WIN",
+    ]);
   });
 });

@@ -1,3 +1,7 @@
+import {
+  formatGermanDate,
+  GERMAN_TIME_ZONE,
+} from "../date-time";
 import type {
   TeamAnnouncementDTO,
   TeamPollDTO,
@@ -6,21 +10,55 @@ import type {
   WorkDutyAssignmentDTO,
   WorkDutyDTO,
 } from "../schemas/duty";
-import type {
-  EventAttendanceResponseDTO,
-  EventDTO,
-  VenueDTO,
+import {
+  formatMatchScore,
+  getMatchOutcome,
+  type EventAttendanceResponseDTO,
+  type EventDTO,
+  type MatchOutcome,
+  type VenueDTO,
 } from "../schemas/event";
 import type { RsvpStatus } from "../schemas/handball";
 
 const UPCOMING_EVENT_CUTOFF_MS = 2 * 60 * 60 * 1000;
 const PAST_DUTY_CUTOFF_MS = 4 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 export interface PersonalDutyItem {
   duty: WorkDutyDTO;
   assignment: WorkDutyAssignmentDTO;
   isLaundry: boolean;
   isSwapRequested: boolean;
+}
+
+export interface RsvpDeadlineState {
+  deadlineAt: string;
+  isUrgent: boolean;
+  isExpired: boolean;
+}
+
+export interface CompletedMatchFormItem {
+  eventId: string;
+  opponentName: string;
+  isHome: boolean;
+  startAt: string;
+  outcome: MatchOutcome;
+  scoreText: string;
+  scoreWithHalfText: string;
+}
+
+export interface PlayerSeasonSummary {
+  played: number;
+  wins: number;
+  draws: number;
+  losses: number;
+  plusPoints: number;
+  minusPoints: number;
+  goalsFor: number;
+  goalsAgainst: number;
+  goalDiff: number;
+  lastMatch: CompletedMatchFormItem;
+  recentForm: CompletedMatchFormItem[];
 }
 
 /**
@@ -40,6 +78,38 @@ export function getUpcomingEvents(
 }
 
 /**
+ * Findet das nächste anstehende Punktspiel mit Spieltagsdetails (optional ohne das bereits
+ * im Hero angezeigte Event, um Duplikate zu vermeiden).
+ */
+export function getNextUpcomingMatch(
+  upcomingEvents: readonly EventDTO[],
+  excludeEventId?: string | null
+): EventDTO | null {
+  return (
+    upcomingEvents.find(
+      (e) =>
+        e.type === "MATCH" &&
+        e.matchDetails !== null &&
+        e.id !== excludeEventId
+    ) ?? null
+  );
+}
+
+/**
+ * Filtert bereits prominent angezeigte Termine (z. B. Hero + separates nächstes Punktspiel)
+ * aus der Liste der weiteren anstehenden Termine heraus.
+ */
+export function getDashboardFollowUpEvents(
+  upcomingEvents: readonly EventDTO[],
+  excludedIds: readonly (string | null | undefined)[]
+): EventDTO[] {
+  const excluded = new Set(
+    excludedIds.filter((id): id is string => typeof id === "string" && id.length > 0)
+  );
+  return upcomingEvents.filter((e) => !excluded.has(e.id));
+}
+
+/**
  * Ermittelt den aktuellen RSVP-Status eines Mitglieds für einen Termin.
  */
 export function getMemberRsvpStatus(
@@ -48,6 +118,30 @@ export function getMemberRsvpStatus(
 ): RsvpStatus {
   const found = event.attendances.find((a) => a.memberId === memberId);
   return found?.status ?? "PENDING";
+}
+
+/**
+ * Liefert einen Frist-Hinweis, solange der Spieler für den Termin noch keine Rückmeldung
+ * abgegeben hat (`PENDING`) und eine Rückmeldefrist hinterlegt ist.
+ */
+export function getRsvpDeadlineState(
+  event: Pick<EventDTO, "rsvpDeadlineAt" | "isCancelled">,
+  currentStatus: RsvpStatus,
+  nowMs: number = Date.now()
+): RsvpDeadlineState | null {
+  if (event.isCancelled || !event.rsvpDeadlineAt || currentStatus !== "PENDING") {
+    return null;
+  }
+  const deadlineMs = new Date(event.rsvpDeadlineAt).getTime();
+  if (Number.isNaN(deadlineMs)) {
+    return null;
+  }
+  const diffMs = deadlineMs - nowMs;
+  return {
+    deadlineAt: event.rsvpDeadlineAt,
+    isUrgent: diffMs >= 0 && diffMs <= DAY_MS,
+    isExpired: diffMs < 0,
+  };
 }
 
 /**
@@ -222,6 +316,72 @@ export function getPersonalUpcomingDuties(
 }
 
 /**
+ * Zählt offene Tauschgesuche anderer Teammitglieder bei anstehenden Diensten dieses Teams,
+ * damit Mitspieler auf der Startseite sofort sehen, ob jemand Unterstützung braucht.
+ */
+export function getTeamDutySwapRequestsForViewer(
+  duties: readonly WorkDutyDTO[],
+  params: {
+    teamId: string;
+    userId: string;
+    memberId?: string | null;
+    linkedChildIds: ReadonlySet<string>;
+    nowMs?: number;
+  }
+): number {
+  const nowMs = params.nowMs ?? Date.now();
+  const cutoff = nowMs - PAST_DUTY_CUTOFF_MS;
+  let count = 0;
+
+  for (const duty of duties) {
+    const belongsToTeam =
+      duty.teamId === params.teamId || duty.assignedTeamId === params.teamId;
+    if (!belongsToTeam) continue;
+
+    const referenceIso = duty.endAt ?? duty.startAt;
+    if (referenceIso) {
+      const refMs = new Date(referenceIso).getTime();
+      if (!Number.isNaN(refMs) && refMs < cutoff) {
+        continue;
+      }
+    }
+
+    for (const a of duty.assignments) {
+      if (a.status !== "SWAP_REQUESTED") continue;
+      const isOwnOrChild =
+        a.assignedMemberUserId === params.userId ||
+        (params.memberId != null && a.assignedMemberId === params.memberId) ||
+        (a.assignedMemberId !== null &&
+          params.linkedChildIds.has(a.assignedMemberId));
+      if (!isOwnOrChild) {
+        count += 1;
+      }
+    }
+  }
+
+  return count;
+}
+
+/**
+ * Markiert besonders zeitnahe Dienste oder Mitbring-Zusagen als "Heute" oder "Morgen"
+ * (in deutscher Zeitzone).
+ */
+export function getDutyUrgencyLabel(
+  startAt: string | null | undefined,
+  nowMs: number = Date.now(),
+  timeZone: string = GERMAN_TIME_ZONE
+): "Heute" | "Morgen" | null {
+  if (!startAt) return null;
+  const dutyDate = formatGermanDate(startAt, { timeZone });
+  if (!dutyDate) return null;
+  const today = formatGermanDate(nowMs, { timeZone });
+  if (dutyDate === today) return "Heute";
+  const tomorrow = formatGermanDate(nowMs + DAY_MS, { timeZone });
+  if (dutyDate === tomorrow) return "Morgen";
+  return null;
+}
+
+/**
  * Liefert offene Team-Umfragen, bei denen der aktuelle Nutzer noch nicht abgestimmt hat.
  */
 export function getOpenUnvotedPolls(polls: readonly TeamPollDTO[]): TeamPollDTO[] {
@@ -238,7 +398,7 @@ export function getOpenUnvotedPolls(polls: readonly TeamPollDTO[]): TeamPollDTO[
  */
 export function getDashboardAnnouncements(
   announcements: readonly TeamAnnouncementDTO[],
-  limit = 2
+  limit = 3
 ): TeamAnnouncementDTO[] {
   return [...announcements]
     .sort((a, b) => {
@@ -248,6 +408,99 @@ export function getDashboardAnnouncements(
       );
     })
     .slice(0, Math.max(0, limit));
+}
+
+/**
+ * Prüft, ob eine Team-Ankündigung innerhalb der letzten `freshDays` Tage erstellt wurde.
+ */
+export function isAnnouncementFresh(
+  announcement: Pick<TeamAnnouncementDTO, "createdAt">,
+  nowMs: number = Date.now(),
+  freshDays = 3
+): boolean {
+  const createdMs = new Date(announcement.createdAt).getTime();
+  if (Number.isNaN(createdMs)) return false;
+  return createdMs >= nowMs - freshDays * DAY_MS;
+}
+
+/**
+ * Berechnet aus allen gewerteten Punktspielen des Teams eine kompakte Handball-Saisonbilanz
+ * (Plus:Minus-Punkte nach 2-Punkte-Regel, Tore/Differenz, letztes Ergebnis & letzte 5 Formspiele).
+ */
+export function getPlayerSeasonSummary(
+  events: readonly EventDTO[]
+): PlayerSeasonSummary | null {
+  const completed = events
+    .filter(
+      (e) =>
+        !e.isCancelled &&
+        e.type === "MATCH" &&
+        e.matchDetails !== null &&
+        e.matchDetails.homeScoreFull !== null &&
+        e.matchDetails.awayScoreFull !== null
+    )
+    .sort((a, b) => {
+      const diff =
+        new Date(a.startAt).getTime() - new Date(b.startAt).getTime();
+      return diff !== 0 ? diff : a.id.localeCompare(b.id);
+    });
+
+  if (completed.length === 0) {
+    return null;
+  }
+
+  let wins = 0;
+  let draws = 0;
+  let losses = 0;
+  let goalsFor = 0;
+  let goalsAgainst = 0;
+  const items: CompletedMatchFormItem[] = [];
+
+  for (const ev of completed) {
+    const md = ev.matchDetails!;
+    const outcome = getMatchOutcome(md);
+    if (!outcome) continue;
+
+    if (outcome === "WIN") wins += 1;
+    else if (outcome === "DRAW") draws += 1;
+    else losses += 1;
+
+    const ownScore = md.isHome ? md.homeScoreFull! : md.awayScoreFull!;
+    const opponentScore = md.isHome ? md.awayScoreFull! : md.homeScoreFull!;
+    goalsFor += ownScore;
+    goalsAgainst += opponentScore;
+
+    const scoreText = `${md.homeScoreFull}:${md.awayScoreFull}`;
+    const scoreWithHalfText = formatMatchScore(md) ?? scoreText;
+
+    items.push({
+      eventId: ev.id,
+      opponentName: md.opponentName,
+      isHome: md.isHome,
+      startAt: ev.startAt,
+      outcome,
+      scoreText,
+      scoreWithHalfText,
+    });
+  }
+
+  if (items.length === 0) {
+    return null;
+  }
+
+  return {
+    played: items.length,
+    wins,
+    draws,
+    losses,
+    plusPoints: wins * 2 + draws,
+    minusPoints: losses * 2 + draws,
+    goalsFor,
+    goalsAgainst,
+    goalDiff: goalsFor - goalsAgainst,
+    lastMatch: items[items.length - 1],
+    recentForm: items.slice(-5),
+  };
 }
 
 /**

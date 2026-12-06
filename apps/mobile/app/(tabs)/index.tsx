@@ -2,9 +2,11 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   applyOptimisticCashEntryPaid,
   applyOptimisticRsvpToEvents,
+  AVAILABILITY_STATUS_LABELS,
   buildVenueMapsHref,
   DUTY_CATEGORY_LABELS,
   EVENT_TYPE_LABELS,
+  formatBuffetQuantity,
   formatCentsEur,
   formatGermanDate,
   formatGermanTime,
@@ -12,27 +14,36 @@ import {
   getChildrenMissingEmergencyContact,
   getClubAdminSummary,
   getDashboardAnnouncements,
+  getDashboardFollowUpEvents,
+  getDutyUrgencyLabel,
   getManagerOrgAlerts,
   getMemberRsvpStatus,
   getMyWorkHoursSummary,
+  getNextUpcomingMatch,
   getOpenClaimableDuties,
   getOpenUnvotedPolls,
   getPersonalUpcomingDuties,
+  getPlayerSeasonSummary,
   getRecentLeagueChanges,
+  getRsvpDeadlineState,
   getStaffUpcomingReadiness,
+  getTeamDutySwapRequestsForViewer,
   getTreasurerOpenFines,
   getUnavailableRosterPlayers,
   getUpcomingEvents,
   HANDBALL_POSITION_LABELS,
   hasMemberRole,
+  isAnnouncementFresh,
   isAnyMemberNominated,
   isEventRsvpLocked,
+  MATCH_OUTCOME_LABELS,
   resolveDashboardRoleProfile,
   RSVP_STATUS_LABELS,
   summarizeEventCarpools,
   type AvailabilityStatus,
   type CashboxOverviewDTO,
   type EventDTO,
+  type MatchOutcome,
   type MePayloadDTO,
   type RsvpStatus,
   type TeamPollDTO,
@@ -78,6 +89,18 @@ const STATUS_OPTIONS: ReadonlyArray<{
   { value: "UNAVAILABLE", label: "Abwesend", activeBg: colors.warning },
 ];
 
+const OUTCOME_SHORT: Record<MatchOutcome, string> = {
+  WIN: "S",
+  DRAW: "U",
+  LOSS: "N",
+};
+
+const OUTCOME_BG: Record<MatchOutcome, string> = {
+  WIN: colors.success,
+  DRAW: colors.warning,
+  LOSS: colors.danger,
+};
+
 type RsvpFilter = "ALL" | "OPEN";
 
 function formatTimeOnly(iso: string) {
@@ -107,8 +130,13 @@ export default function DashboardScreen() {
     [activeTeam, hasGuardianLinksInTeam]
   );
 
+  const shouldLoadWorkHours = roleProfile.isHelper || roleProfile.isPlayer;
+
   const [filter, setFilter] = useState<RsvpFilter>("ALL");
   const [selectedTargetId, setSelectedTargetId] = useState<string>("");
+  const [sessionRespondedKeys, setSessionRespondedKeys] = useState<string[]>(
+    []
+  );
   const [declineTargetKey, setDeclineTargetKey] = useState<string | null>(null);
   const [declineNote, setDeclineNote] = useState("");
   const [actionError, setActionError] = useState<string | null>(null);
@@ -146,6 +174,11 @@ export default function DashboardScreen() {
     queryFn: () => api.getCashboxOverview(teamId!),
     enabled: Boolean(teamId),
   });
+  const buffetsQuery = useQuery({
+    queryKey: queryKeys.buffets(teamId ?? "-"),
+    queryFn: () => api.listTeamBuffets(teamId!),
+    enabled: Boolean(teamId),
+  });
   const membersQuery = useQuery({
     queryKey: queryKeys.members(teamId ?? "-"),
     queryFn: () => api.listTeamMembers(teamId!),
@@ -164,19 +197,33 @@ export default function DashboardScreen() {
   const workHoursQuery = useQuery({
     queryKey: queryKeys.workHours(teamId ?? "-"),
     queryFn: () => api.getTeamWorkHours(teamId!),
-    enabled: Boolean(teamId && roleProfile.isHelper),
+    enabled: Boolean(teamId && shouldLoadWorkHours),
   });
 
   const [nowMs] = useState(() => Date.now());
 
+  const allEvents = useMemo(
+    () => eventsQuery.data?.events ?? [],
+    [eventsQuery.data?.events]
+  );
+
   const upcomingEvents = useMemo(
-    () => getUpcomingEvents(eventsQuery.data?.events ?? [], nowMs),
-    [eventsQuery.data?.events, nowMs]
+    () => getUpcomingEvents(allEvents, nowMs),
+    [allEvents, nowMs]
   );
   const nextEvent = upcomingEvents[0] ?? null;
+  const nextMatch = useMemo(
+    () => getNextUpcomingMatch(upcomingEvents, nextEvent?.id),
+    [upcomingEvents, nextEvent?.id]
+  );
+  const showSeparateNextMatch = Boolean(nextMatch && nextMatch.matchDetails);
   const followUpEvents = useMemo(
-    () => upcomingEvents.slice(1),
-    [upcomingEvents]
+    () =>
+      getDashboardFollowUpEvents(upcomingEvents, [
+        nextEvent?.id,
+        showSeparateNextMatch ? nextMatch?.id : null,
+      ]),
+    [upcomingEvents, nextEvent?.id, showSeparateNextMatch, nextMatch?.id]
   );
 
   const carpoolsQuery = useQuery({
@@ -184,6 +231,17 @@ export default function DashboardScreen() {
     queryFn: () => api.listCarpools(teamId!, nextEvent!.id),
     enabled: Boolean(
       teamId && nextEvent?.id && roleProfile.shouldLoadCarpools
+    ),
+  });
+
+  const nextMatchCarpoolsQuery = useQuery({
+    queryKey: queryKeys.carpools(teamId ?? "-", nextMatch?.id ?? "-"),
+    queryFn: () => api.listCarpools(teamId!, nextMatch!.id),
+    enabled: Boolean(
+      teamId &&
+        showSeparateNextMatch &&
+        nextMatch?.id &&
+        roleProfile.shouldLoadCarpools
     ),
   });
 
@@ -381,9 +439,24 @@ export default function DashboardScreen() {
     );
   }, [followUpEvents, activeTarget]);
 
+  const filteredFollowUpEvents = useMemo(() => {
+    if (filter !== "OPEN" || !activeTarget) return followUpEvents;
+    const interacted = new Set(sessionRespondedKeys);
+    return followUpEvents.filter(
+      (ev) =>
+        getMemberRsvpStatus(ev, activeTarget.memberId) === "PENDING" ||
+        interacted.has(`${ev.id}:${activeTarget.memberId}`)
+    );
+  }, [filter, followUpEvents, activeTarget, sessionRespondedKeys]);
+
   const allDuties = useMemo(
     () => dutiesQuery.data?.duties ?? [],
     [dutiesQuery.data?.duties]
+  );
+
+  const myBuffetContributions = useMemo(
+    () => buffetsQuery.data?.myUpcomingContributions ?? [],
+    [buffetsQuery.data?.myUpcomingContributions]
   );
 
   const personalDuties = useMemo(() => {
@@ -398,6 +471,20 @@ export default function DashboardScreen() {
       nowMs,
     });
   }, [allDuties, me, activeMembership, nowMs]);
+
+  const teamSwapRequestsCount = useMemo(() => {
+    if (!me || !teamId) return 0;
+    const linkedChildIds = new Set(
+      me.guardianLinks.map((g) => g.childMemberId)
+    );
+    return getTeamDutySwapRequestsForViewer(allDuties, {
+      teamId,
+      userId: me.user.id,
+      memberId: activeMembership?.memberId,
+      linkedChildIds,
+      nowMs,
+    });
+  }, [allDuties, me, teamId, activeMembership, nowMs]);
 
   const openClaimableDuties = useMemo(() => {
     if (!me || !roleProfile.isHelper) return [];
@@ -441,8 +528,13 @@ export default function DashboardScreen() {
 
   const highlightedAnnouncements = useMemo(
     () =>
-      getDashboardAnnouncements(announcementsQuery.data?.announcements ?? [], 2),
+      getDashboardAnnouncements(announcementsQuery.data?.announcements ?? [], 3),
     [announcementsQuery.data?.announcements]
+  );
+
+  const seasonSummary = useMemo(
+    () => getPlayerSeasonSummary(allEvents),
+    [allEvents]
   );
 
   if (loading) return <Loading />;
@@ -497,11 +589,12 @@ export default function DashboardScreen() {
   const myOpenFinesCents = cashbox?.summary.myOpenFinesCents ?? 0;
   const myOpenFinesCount = cashbox?.summary.myOpenFinesCount ?? 0;
 
-  const visibleFollowUpEvents = (
-    filter === "OPEN" ? openFollowUpEvents : followUpEvents
-  ).slice(0, 6);
+  const visibleFollowUpEvents = filteredFollowUpEvents.slice(0, 4);
   const nextEventMapsHref = nextEvent
     ? buildVenueMapsHref(nextEvent.venue)
+    : null;
+  const nextMatchMapsHref = nextMatch
+    ? buildVenueMapsHref(nextMatch.venue)
     : null;
   const rsvpTargetMemberIds = rsvpTargets.map((t) => t.memberId);
   const nextEventNominated = nextEvent
@@ -519,6 +612,50 @@ export default function DashboardScreen() {
       ? Math.min(100, Math.round((nextEventResponded / players.length) * 100))
       : 0;
 
+  const nextMatchNominated = nextMatch
+    ? isAnyMemberNominated(nextMatch, rsvpTargetMemberIds)
+    : false;
+  const nextMatchNominatedCount =
+    nextMatch?.matchDetails?.nominatedMemberIds.length ?? 0;
+  const nextMatchResponded = nextMatch
+    ? nextMatch.summary.accepted +
+      nextMatch.summary.declined +
+      nextMatch.summary.maybe
+    : 0;
+  const nextMatchResponseRate =
+    nextMatch && players.length > 0
+      ? Math.min(100, Math.round((nextMatchResponded / players.length) * 100))
+      : 0;
+
+  const nextEventHasPendingRsvp = Boolean(
+    nextEvent &&
+      rsvpTargets.some(
+        (t) => getMemberRsvpStatus(nextEvent, t.memberId) === "PENDING"
+      )
+  );
+  const nextEventDeadlineState =
+    nextEvent && nextEventHasPendingRsvp
+      ? getRsvpDeadlineState(nextEvent, "PENDING", nowMs)
+      : null;
+
+  const nextMatchHasPendingRsvp = Boolean(
+    nextMatch &&
+      rsvpTargets.some(
+        (t) => getMemberRsvpStatus(nextMatch, t.memberId) === "PENDING"
+      )
+  );
+  const nextMatchDeadlineState =
+    nextMatch && nextMatchHasPendingRsvp
+      ? getRsvpDeadlineState(nextMatch, "PENDING", nowMs)
+      : null;
+
+  const nextEventTrainingSummary =
+    nextEvent?.type === "TRAINING" &&
+    nextEvent.trainingSummary &&
+    (roleProfile.isStaff || nextEvent.trainingSummary.isSharedWithTeam)
+      ? nextEvent.trainingSummary
+      : null;
+
   const carpools = carpoolsQuery.data?.carpools ?? [];
   const showCarpoolLine = Boolean(
     roleProfile.shouldLoadCarpools &&
@@ -531,6 +668,17 @@ export default function DashboardScreen() {
     ? summarizeEventCarpools(carpools, rsvpTargetMemberIds, me?.user.id)
     : null;
 
+  const nextMatchCarpools = nextMatchCarpoolsQuery.data?.carpools ?? [];
+  const showNextMatchCarpoolLine = Boolean(
+    roleProfile.shouldLoadCarpools &&
+      showSeparateNextMatch &&
+      nextMatch &&
+      (nextMatch.matchDetails?.isHome === false || nextMatchCarpools.length > 0)
+  );
+  const nextMatchCarpoolSummary = showNextMatchCarpoolLine
+    ? summarizeEventCarpools(nextMatchCarpools, rsvpTargetMemberIds, me?.user.id)
+    : null;
+
   const childrenMissingEmergency =
     roleProfile.isParent && me
       ? getChildrenMissingEmergencyContact(me.guardianLinks, activeTeam.teamId)
@@ -541,10 +689,6 @@ export default function DashboardScreen() {
   const showHelperTop = roleProfile.primaryFocus === "HELPER";
   const showClubAdminTop =
     roleProfile.primaryFocus === "CLUB_ADMIN" && Boolean(clubAdminSummary);
-  const showPlayerStatusTop =
-    Boolean(activeMembership) &&
-    roleProfile.isPlayer &&
-    roleProfile.primaryFocus === "PLAYER";
 
   async function logout() {
     await unregisterPushNotifications().catch(() => undefined);
@@ -566,6 +710,11 @@ export default function DashboardScreen() {
         setDeclineNote("");
       }
       return;
+    }
+    if (filter === "OPEN") {
+      setSessionRespondedKeys((prev) =>
+        prev.includes(key) ? prev : [...prev, key]
+      );
     }
     rsvpMutation.mutate({ eventId: event.id, memberId, status });
   }
@@ -678,14 +827,19 @@ export default function DashboardScreen() {
                 <Text style={styles.rsvpPillText}>Abbrechen</Text>
               </Pressable>
               <Pressable
-                onPress={() =>
+                onPress={() => {
+                  if (filter === "OPEN") {
+                    setSessionRespondedKeys((prev) =>
+                      prev.includes(key) ? prev : [...prev, key]
+                    );
+                  }
                   rsvpMutation.mutate({
                     eventId: event.id,
                     memberId,
                     status: "DECLINED",
                     declineReason: declineNote || "Absage",
-                  })
-                }
+                  });
+                }}
                 style={styles.declineConfirm}
               >
                 <Text style={styles.rsvpPillTextActive}>Absagen</Text>
@@ -867,42 +1021,262 @@ export default function DashboardScreen() {
     );
   }
 
-  function renderPersonalDutiesCard() {
-    if (personalDuties.length === 0) return null;
+  function renderCarpoolSummary(
+    summary: ReturnType<typeof summarizeEventCarpools>
+  ) {
+    if (summary.bookedDriverName) {
+      return (
+        <View style={styles.inlineAvatarRow}>
+          <UserAvatar
+            src={summary.bookedDriverAvatarUrl}
+            name={summary.bookedDriverName}
+            size="2xs"
+          />
+          <Text style={styles.carpoolText}>
+            Mitfahrt gebucht bei {summary.bookedDriverName}
+          </Text>
+        </View>
+      );
+    }
+    return (
+      <Text style={styles.carpoolText}>
+        🚗{" "}
+        {summary.isOwnDriver
+          ? `Du fährst (${summary.totalAvailableSeats} frei)`
+          : summary.totalCarpools > 0
+            ? `${summary.totalAvailableSeats} freie Plätze (${summary.totalCarpools} Fahrten)`
+            : "Noch keine Fahrgemeinschaft"}
+      </Text>
+    );
+  }
+
+  function renderStatusDeviationBanner() {
+    if (
+      !activeMembership ||
+      !roleProfile.isPlayer ||
+      activeMembership.availabilityStatus === "FIT"
+    ) {
+      return null;
+    }
+    const isInjured = activeMembership.availabilityStatus === "INJURED";
+    return (
+      <View
+        style={[
+          styles.finesBanner,
+          isInjured && styles.injuredBanner,
+          styles.statusAlertRow,
+        ]}
+      >
+        <Text
+          style={[
+            styles.finesText,
+            isInjured && styles.injuredText,
+            styles.flex,
+          ]}
+        >
+          Dein Status:{" "}
+          {AVAILABILITY_STATUS_LABELS[activeMembership.availabilityStatus]} ·
+          Trainer sehen dich als nicht einsatzbereit
+        </Text>
+        <Pressable
+          disabled={availabilityMutation.isPending}
+          onPress={() => availabilityMutation.mutate("FIT")}
+          style={styles.inlineActionBtn}
+        >
+          <Text style={styles.inlineActionText}>✓ Wieder fit</Text>
+        </Pressable>
+      </View>
+    );
+  }
+
+  function renderPersonalDutiesCard(showCompactWorkHours: boolean) {
+    const hasPersonalItems =
+      personalDuties.length > 0 || myBuffetContributions.length > 0;
+    const hasSwapRequests = teamSwapRequestsCount > 0;
+    if (!hasPersonalItems && !hasSwapRequests) return null;
+
+    const visibleDuties = personalDuties.slice(0, 4);
+    const visibleBuffet = myBuffetContributions.slice(0, 4);
+
+    const cardTitle =
+      visibleDuties.length > 0 && visibleBuffet.length > 0
+        ? "Deine Dienste & Mitbring-Zusagen"
+        : visibleBuffet.length > 0
+          ? "Deine Buffet-Zusagen"
+          : visibleDuties.length > 0
+            ? "Deine anstehenden Dienste"
+            : "Dienste im Team";
+
+    const showHours =
+      showCompactWorkHours &&
+      myWorkHours &&
+      (myWorkHours.completedHours > 0 ||
+        myWorkHours.plannedHours > 0 ||
+        personalDuties.length > 0);
+
     return (
       <Card>
         <View style={styles.rowBetween}>
-          <Title>Deine anstehenden Dienste</Title>
+          <Title>{cardTitle}</Title>
           <Pressable onPress={() => router.push("/dienste")}>
             <Text style={styles.linkText}>Alle ›</Text>
           </Pressable>
         </View>
-        {personalDuties
-          .slice(0, 4)
-          .map(({ duty, assignment, isLaundry, isSwapRequested }) => (
+
+        {visibleDuties.map(
+          ({ duty, assignment, isLaundry, isSwapRequested }) => {
+            const urgency = getDutyUrgencyLabel(duty.startAt, nowMs);
+            return (
+              <Pressable
+                key={assignment.id}
+                onPress={() => router.push("/dienste")}
+                style={styles.dutyItem}
+              >
+                <View style={styles.rowBetween}>
+                  <Text style={styles.newsTitle}>
+                    {duty.title}
+                    {isLaundry && duty.jerseySet
+                      ? ` · ${duty.jerseySet.name}`
+                      : ""}
+                  </Text>
+                  {isSwapRequested ? (
+                    <Text style={styles.warningText}>Tausch gesucht</Text>
+                  ) : null}
+                </View>
+                <Muted>
+                  {urgency ? `${urgency} · ` : ""}
+                  {duty.startAt ? `${formatDateTime(duty.startAt)} · ` : ""}
+                  {DUTY_CATEGORY_LABELS[duty.category]}
+                  {duty.hoursCredit > 0 ? ` · ${duty.hoursCredit} h` : ""}
+                </Muted>
+                {isLaundry && duty.jerseySet?.careInstructions ? (
+                  <Text style={styles.careText}>
+                    ✨ {duty.jerseySet.careInstructions}
+                  </Text>
+                ) : null}
+              </Pressable>
+            );
+          }
+        )}
+
+        {visibleBuffet.map((c) => {
+          const urgency = getDutyUrgencyLabel(c.eventStartAt, nowMs);
+          return (
             <Pressable
-              key={assignment.id}
-              onPress={() => router.push("/dienste")}
+              key={c.contributionId}
+              onPress={() => router.push(`/termine/${c.eventId}`)}
               style={styles.dutyItem}
             >
-              <View style={styles.rowBetween}>
-                <Text style={styles.newsTitle}>{duty.title}</Text>
-                {isSwapRequested ? (
-                  <Text style={styles.warningText}>Tausch gesucht</Text>
-                ) : null}
-              </View>
+              <Text style={styles.newsTitle}>
+                🍰 Du bringst mit: {formatBuffetQuantity(c.quantity, c.unit)}{" "}
+                {c.itemTitle}
+                {c.note ? ` (${c.note})` : ""}
+              </Text>
               <Muted>
-                {duty.startAt ? `${formatDateTime(duty.startAt)} · ` : ""}
-                {DUTY_CATEGORY_LABELS[duty.category]}
-                {duty.hoursCredit > 0 ? ` · ${duty.hoursCredit} h` : ""}
+                {urgency ? `${urgency} · ` : ""}
+                {formatDateTime(c.eventStartAt)} · {c.eventTitle}
               </Muted>
-              {isLaundry && duty.jerseySet?.careInstructions ? (
-                <Text style={styles.careText}>
-                  ✨ {duty.jerseySet.careInstructions}
-                </Text>
-              ) : null}
             </Pressable>
-          ))}
+          );
+        })}
+
+        {hasSwapRequests ? (
+          <Pressable
+            onPress={() => router.push("/dienste")}
+            style={styles.swapHintRow}
+          >
+            <Text style={styles.warningText}>
+              ⇄{" "}
+              {teamSwapRequestsCount === 1
+                ? "1 Tauschgesuch im Team · Kannst du einspringen?"
+                : `${teamSwapRequestsCount} Tauschgesuche im Team · Kannst du einspringen?`}
+            </Text>
+          </Pressable>
+        ) : null}
+
+        {showHours && myWorkHours ? (
+          <Pressable
+            onPress={() => router.push("/dienste")}
+            style={styles.workHoursFooter}
+          >
+            <Muted>
+              Arbeitsstunden: {myWorkHours.completedHours} h /{" "}
+              {myWorkHours.targetHours} h
+              {myWorkHours.plannedHours > 0
+                ? ` (+${myWorkHours.plannedHours} h geplant)`
+                : ""}
+            </Muted>
+            <Text style={styles.linkText}>Konto ›</Text>
+          </Pressable>
+        ) : null}
+      </Card>
+    );
+  }
+
+  function renderSeasonFormCard() {
+    if (!seasonSummary) return null;
+    const { lastMatch } = seasonSummary;
+    const goalDiffLabel =
+      seasonSummary.goalDiff > 0
+        ? `+${seasonSummary.goalDiff}`
+        : String(seasonSummary.goalDiff);
+
+    return (
+      <Card>
+        <Pressable
+          onPress={() => router.push(`/termine/${lastMatch.eventId}`)}
+          style={styles.seasonHeader}
+        >
+          <View style={styles.rowBetween}>
+            <Title>Letztes Spiel &amp; Saisonform</Title>
+            <Text style={styles.pointsBadge}>
+              {seasonSummary.plusPoints}:{seasonSummary.minusPoints} Pkt.
+            </Text>
+          </View>
+          <View style={styles.rowBetween}>
+            <View style={styles.flex}>
+              <Text style={styles.newsTitle}>
+                {lastMatch.isHome ? "Heim" : "Auswärts"} vs.{" "}
+                {lastMatch.opponentName}
+              </Text>
+              <Muted>
+                {formatGermanDate(lastMatch.startAt, { includeWeekday: true })}{" "}
+                · {MATCH_OUTCOME_LABELS[lastMatch.outcome]}
+              </Muted>
+            </View>
+            <Text
+              style={[
+                styles.seasonScore,
+                { color: OUTCOME_BG[lastMatch.outcome] },
+              ]}
+            >
+              {lastMatch.scoreWithHalfText}
+            </Text>
+          </View>
+        </Pressable>
+
+        <View style={styles.seasonFooter}>
+          <Muted>
+            {seasonSummary.wins}S · {seasonSummary.draws}U ·{" "}
+            {seasonSummary.losses}N · Tore {seasonSummary.goalsFor}:
+            {seasonSummary.goalsAgainst} ({goalDiffLabel})
+          </Muted>
+          <View style={styles.formRow}>
+            {seasonSummary.recentForm.map((m) => (
+              <View
+                key={m.eventId}
+                style={[
+                  styles.formChip,
+                  { backgroundColor: OUTCOME_BG[m.outcome] },
+                ]}
+              >
+                <Text style={styles.formChipText}>
+                  {OUTCOME_SHORT[m.outcome]}
+                </Text>
+              </View>
+            ))}
+          </View>
+        </View>
       </Card>
     );
   }
@@ -1057,8 +1431,8 @@ export default function DashboardScreen() {
           </Title>
         )}
 
-        {/* Fitness-Status oben für reine Spieler */}
-        {showPlayerStatusTop ? renderAvailabilityCard() : null}
+        {/* Abweichender Fitness-Status (nur sichtbar bei Verletzt / Abwesend mit 1-Klick „Wieder fit“) */}
+        {renderStatusDeviationBanner()}
 
         {/* Eltern-Hinweis fehlender Notfallkontakt */}
         {childrenMissingEmergency.length > 0 ? (
@@ -1085,7 +1459,7 @@ export default function DashboardScreen() {
         {showTreasurerTop ? renderTreasurerCard() : null}
         {showHelperTop ? (
           <>
-            {renderPersonalDutiesCard()}
+            {renderPersonalDutiesCard(false)}
             {renderHelperHubCard()}
           </>
         ) : null}
@@ -1142,32 +1516,29 @@ export default function DashboardScreen() {
               nextEvent.venue?.resinPolicy === "RESIN_FORBIDDEN" ? (
                 <Text style={styles.warningText}>Harzverbot in dieser Halle</Text>
               ) : null}
-              {nextEvent.matchDetails?.jerseyColor ? (
-                <Muted>Trikot: {nextEvent.matchDetails.jerseyColor}</Muted>
-              ) : null}
-              {carpoolSummary ? (
-                carpoolSummary.bookedDriverName ? (
-                  <View style={styles.inlineAvatarRow}>
-                    <UserAvatar
-                      src={carpoolSummary.bookedDriverAvatarUrl}
-                      name={carpoolSummary.bookedDriverName}
-                      size="2xs"
-                    />
-                    <Text style={styles.carpoolText}>
-                      Mitfahrt gebucht bei {carpoolSummary.bookedDriverName}
-                    </Text>
-                  </View>
-                ) : (
-                  <Text style={styles.carpoolText}>
-                    🚗{" "}
-                    {carpoolSummary.isOwnDriver
-                      ? `Du fährst (${carpoolSummary.totalAvailableSeats} frei)`
-                      : carpoolSummary.totalCarpools > 0
-                        ? `${carpoolSummary.totalAvailableSeats} freie Plätze (${carpoolSummary.totalCarpools} Fahrten)`
-                        : "Noch keine Fahrgemeinschaft"}
+              {nextEventTrainingSummary ? (
+                <View style={styles.trainingHintBlock}>
+                  <Text style={styles.trainingHintTitle}>
+                    🏋️ Training:{" "}
+                    {nextEventTrainingSummary.focus ||
+                      nextEventTrainingSummary.title}
                   </Text>
-                )
+                  {nextEventTrainingSummary.teamNotice ? (
+                    <Muted>
+                      Hinweis: {nextEventTrainingSummary.teamNotice}
+                    </Muted>
+                  ) : null}
+                </View>
               ) : null}
+              {nextEvent.matchDetails?.jerseyColor ? (
+                <Muted>
+                  Trikot:{" "}
+                  {nextEvent.matchDetails.jerseySet
+                    ? `${nextEvent.matchDetails.jerseySet.name} (${nextEvent.matchDetails.jerseyColor})`
+                    : nextEvent.matchDetails.jerseyColor}
+                </Muted>
+              ) : null}
+              {carpoolSummary ? renderCarpoolSummary(carpoolSummary) : null}
               {roleProfile.isStaff ? (
                 <Muted>
                   {nextEvent.summary.accepted} zugesagt ·{" "}
@@ -1175,6 +1546,20 @@ export default function DashboardScreen() {
                   abgesagt · {nextEvent.summary.pending} offen (
                   {nextEventResponseRate}%)
                 </Muted>
+              ) : (
+                <Muted>👥 {nextEvent.summary.accepted} zugesagt</Muted>
+              )}
+              {nextEventDeadlineState && !nextEventDeadlineState.isExpired ? (
+                <Text
+                  style={
+                    nextEventDeadlineState.isUrgent
+                      ? styles.warningText
+                      : styles.deadlineMuted
+                  }
+                >
+                  Rückmeldefrist:{" "}
+                  {formatDateTime(nextEventDeadlineState.deadlineAt)}
+                </Text>
               ) : null}
             </Pressable>
 
@@ -1200,6 +1585,103 @@ export default function DashboardScreen() {
             </Muted>
           </Card>
         )}
+
+        {/* Separates nächstes Punktspiel für alle Rollen, sobald der nächste Termin kein Spiel ist */}
+        {showSeparateNextMatch && nextMatch && nextMatch.matchDetails ? (
+          <Card>
+            <Pressable
+              onPress={() => router.push(`/termine/${nextMatch.id}`)}
+              style={styles.heroHeader}
+            >
+              <View style={styles.rowBetween}>
+                <Text style={styles.heroEyebrow}>NÄCHSTES PUNKTSPIEL</Text>
+                <View style={styles.badgeRow}>
+                  <Text style={styles.metaBadge}>
+                    {nextMatch.matchDetails.isHome
+                      ? "Heimspiel"
+                      : "Auswärtsspiel"}
+                  </Text>
+                  {nextMatchNominated ? (
+                    <Text style={styles.nominatedBadge}>Nominiert</Text>
+                  ) : roleProfile.isStaff ? (
+                    <Text style={styles.metaBadge}>
+                      {nextMatchNominatedCount > 0
+                        ? `${nextMatchNominatedCount} nom.`
+                        : "Kader offen"}
+                    </Text>
+                  ) : null}
+                </View>
+              </View>
+              <Title>{nextMatch.matchDetails.opponentName}</Title>
+              <Body>Anwurf: {formatDateTime(nextMatch.startAt)}</Body>
+              {nextMatch.meetingAt ? (
+                <Muted>Treffpunkt: {formatTimeOnly(nextMatch.meetingAt)}</Muted>
+              ) : null}
+              {nextMatch.venue ? (
+                <View style={styles.venueRow}>
+                  <Muted>{nextMatch.venue.name}</Muted>
+                  {nextMatchMapsHref ? (
+                    <Pressable
+                      onPress={() => void Linking.openURL(nextMatchMapsHref)}
+                    >
+                      <Text style={styles.linkText}>Route ↗</Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+              ) : null}
+              {activeTeam.usesResin &&
+              nextMatch.venue?.resinPolicy === "RESIN_FORBIDDEN" ? (
+                <Text style={styles.warningText}>Harzverbot in dieser Halle</Text>
+              ) : null}
+              {nextMatch.matchDetails.jerseyColor ? (
+                <Muted>
+                  Trikot:{" "}
+                  {nextMatch.matchDetails.jerseySet
+                    ? `${nextMatch.matchDetails.jerseySet.name} (${nextMatch.matchDetails.jerseyColor})`
+                    : nextMatch.matchDetails.jerseyColor}
+                </Muted>
+              ) : null}
+              {nextMatchCarpoolSummary
+                ? renderCarpoolSummary(nextMatchCarpoolSummary)
+                : null}
+              {roleProfile.isStaff ? (
+                <Muted>
+                  {nextMatch.summary.accepted} zugesagt ·{" "}
+                  {nextMatch.summary.maybe} evtl. · {nextMatch.summary.declined}{" "}
+                  abgesagt · {nextMatch.summary.pending} offen (
+                  {nextMatchResponseRate}%)
+                </Muted>
+              ) : (
+                <Muted>👥 {nextMatch.summary.accepted} zugesagt</Muted>
+              )}
+              {nextMatchDeadlineState && !nextMatchDeadlineState.isExpired ? (
+                <Text
+                  style={
+                    nextMatchDeadlineState.isUrgent
+                      ? styles.warningText
+                      : styles.deadlineMuted
+                  }
+                >
+                  Rückmeldefrist:{" "}
+                  {formatDateTime(nextMatchDeadlineState.deadlineAt)}
+                </Text>
+              ) : null}
+            </Pressable>
+
+            {rsvpTargets.length > 0 ? (
+              <View style={styles.heroRsvpWrap}>
+                {rsvpTargets.map((t) =>
+                  renderRsvpButtons(
+                    nextMatch,
+                    t.memberId,
+                    t.isOwn ? undefined : t.label,
+                    t.avatarUrl
+                  )
+                )}
+              </View>
+            ) : null}
+          </Card>
+        ) : null}
 
         {actionError ? <Text style={styles.errorText}>{actionError}</Text> : null}
 
@@ -1339,139 +1821,7 @@ export default function DashboardScreen() {
           ? renderManagerOrgaCard()
           : null}
 
-        {/* Spieler-Status für Mehrfachrollen (z. B. Spielertrainer) */}
-        {!showPlayerStatusTop && roleProfile.isPlayer
-          ? renderAvailabilityCard()
-          : null}
-
-        {/* Kommende Termine & Schnell-RSVP (1-Klick pro Zeile) */}
-        {rsvpTargets.length > 0 && followUpEvents.length > 0 && activeTarget ? (
-          <Card>
-            <View style={styles.rowBetween}>
-              <Title>Kommende Termine</Title>
-              <Text style={styles.openCountText}>
-                {openFollowUpEvents.length > 0
-                  ? `${openFollowUpEvents.length} offen`
-                  : "Alles beantwortet"}
-              </Text>
-            </View>
-
-            <View style={styles.filterRow}>
-              <Pressable
-                onPress={() => setFilter("ALL")}
-                style={[
-                  styles.filterTab,
-                  filter === "ALL" && styles.filterTabActive,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.filterTabText,
-                    filter === "ALL" && styles.filterTabTextActive,
-                  ]}
-                >
-                  Alle ({followUpEvents.length})
-                </Text>
-              </Pressable>
-              <Pressable
-                onPress={() => setFilter("OPEN")}
-                style={[
-                  styles.filterTab,
-                  filter === "OPEN" && styles.filterTabActive,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.filterTabText,
-                    filter === "OPEN" && styles.filterTabTextActive,
-                  ]}
-                >
-                  Offen ({openFollowUpEvents.length})
-                </Text>
-              </Pressable>
-            </View>
-
-            {rsvpTargets.length > 1 ? (
-              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                <View style={styles.chipRow}>
-                  {rsvpTargets.map((t) => (
-                    <Pressable
-                      key={t.memberId}
-                      onPress={() => setSelectedTargetId(t.memberId)}
-                      style={[
-                        styles.chip,
-                        styles.chipWithAvatar,
-                        t.memberId === activeTarget.memberId &&
-                          styles.chipActive,
-                      ]}
-                    >
-                      <UserAvatar
-                        src={t.avatarUrl}
-                        name={t.avatarName ?? t.label}
-                        size="2xs"
-                      />
-                      <Text
-                        style={[
-                          styles.chipText,
-                          t.memberId === activeTarget.memberId && {
-                            color: colors.primaryText,
-                          },
-                        ]}
-                      >
-                        {t.label}
-                      </Text>
-                    </Pressable>
-                  ))}
-                </View>
-              </ScrollView>
-            ) : null}
-
-            {visibleFollowUpEvents.length === 0 ? (
-              <Muted>Alle kommenden Termine sind beantwortet 👍</Muted>
-            ) : (
-              visibleFollowUpEvents.map((ev) => (
-                <View key={ev.id} style={styles.eventRow}>
-                  <Pressable
-                    onPress={() => router.push(`/termine/${ev.id}`)}
-                    style={styles.eventRowHeader}
-                  >
-                    <Text style={styles.eventRowTitle}>
-                      {ev.type === "MATCH" && ev.matchDetails
-                        ? `${ev.matchDetails.isHome ? "Heim" : "Ausw."} · ${ev.matchDetails.opponentName}`
-                        : ev.title}
-                    </Text>
-                    <Muted>
-                      {formatDateTime(ev.startAt)}
-                      {ev.venue ? ` · ${ev.venue.name}` : ""}
-                    </Muted>
-                  </Pressable>
-                  {renderRsvpButtons(ev, activeTarget.memberId)}
-                </View>
-              ))
-            )}
-
-            <Pressable
-              onPress={() => router.push("/termine")}
-              style={styles.footerLink}
-            >
-              <Text style={styles.linkText}>Alle Termine öffnen ›</Text>
-            </Pressable>
-          </Card>
-        ) : null}
-
-        {/* Zusatzrollen in Personalunion */}
-        {roleProfile.isTreasurer && !showTreasurerTop
-          ? renderTreasurerCard()
-          : null}
-        {roleProfile.isHelper && !showHelperTop ? renderHelperHubCard() : null}
-        {roleProfile.isClubAdmin && !showClubAdminTop
-          ? renderClubAdminCard()
-          : null}
-
-        {/* Persönliche Dienste (wenn nicht bereits ganz oben für reine Helfer) */}
-        {!showHelperTop ? renderPersonalDutiesCard() : null}
-
-        {/* Offene Umfragen mit 1-Klick-Abstimmen */}
+        {/* Offene Umfragen mit 1-Klick-Abstimmen (direkt nach Hero statt ganz unten) */}
         {displayedPolls.length > 0 ? (
           <Card>
             <Title>Offene Umfragen</Title>
@@ -1523,31 +1873,196 @@ export default function DashboardScreen() {
           </Card>
         ) : null}
 
-        {/* Team-News */}
+        {/* Team-News (direkt nach Hero im Fokus statt ganz unten) */}
         {highlightedAnnouncements.length > 0 ? (
           <Card>
             <Title>Team-News</Title>
-            {highlightedAnnouncements.map((a) => (
-              <View key={a.id} style={styles.news}>
-                <Text style={styles.newsTitle}>
-                  {a.isPinned ? "📌 " : ""}
-                  {a.title}
-                </Text>
-                <View style={styles.inlineAvatarRow}>
-                  <UserAvatar
-                    src={a.authorAvatarUrl}
-                    name={a.authorName}
-                    size="2xs"
-                  />
-                  <Muted>
-                    {a.authorName} · {formatDateTime(a.createdAt)}
-                  </Muted>
+            {highlightedAnnouncements.map((a) => {
+              const isFresh = isAnnouncementFresh(a, nowMs);
+              return (
+                <View key={a.id} style={styles.news}>
+                  <View style={styles.rowBetween}>
+                    <Text style={[styles.newsTitle, styles.flex]}>
+                      {a.isPinned ? "📌 " : ""}
+                      {a.title}
+                    </Text>
+                    {isFresh ? (
+                      <Text style={styles.freshBadge}>Neu</Text>
+                    ) : null}
+                  </View>
+                  <View style={styles.inlineAvatarRow}>
+                    <UserAvatar
+                      src={a.authorAvatarUrl}
+                      name={a.authorName}
+                      size="2xs"
+                    />
+                    <Muted>
+                      {a.authorName} · {formatDateTime(a.createdAt)}
+                    </Muted>
+                  </View>
+                  <Body>{a.body}</Body>
                 </View>
-                <Body>{a.body}</Body>
-              </View>
-            ))}
+              );
+            })}
           </Card>
         ) : null}
+
+        {/* Persönliche Dienste, Trikotwäsche & Buffet-Mitbring-Zusagen (vor der Terminliste) */}
+        {!showHelperTop ? renderPersonalDutiesCard(!roleProfile.isHelper) : null}
+
+        {/* Kommende Termine & Schnell-RSVP (kompakt, 1-Klick pro Zeile) */}
+        {rsvpTargets.length > 0 && followUpEvents.length > 0 && activeTarget ? (
+          <Card>
+            <View style={styles.rowBetween}>
+              <Title>Kommende Termine</Title>
+              <Text style={styles.openCountText}>
+                {openFollowUpEvents.length > 0
+                  ? `${openFollowUpEvents.length} offen`
+                  : "Alles beantwortet"}
+              </Text>
+            </View>
+
+            <View style={styles.filterRow}>
+              <Pressable
+                onPress={() => {
+                  setFilter("ALL");
+                  setSessionRespondedKeys([]);
+                }}
+                style={[
+                  styles.filterTab,
+                  filter === "ALL" && styles.filterTabActive,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.filterTabText,
+                    filter === "ALL" && styles.filterTabTextActive,
+                  ]}
+                >
+                  Alle ({followUpEvents.length})
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => {
+                  setFilter("OPEN");
+                  setSessionRespondedKeys([]);
+                }}
+                style={[
+                  styles.filterTab,
+                  filter === "OPEN" && styles.filterTabActive,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.filterTabText,
+                    filter === "OPEN" && styles.filterTabTextActive,
+                  ]}
+                >
+                  Offen ({openFollowUpEvents.length})
+                </Text>
+              </Pressable>
+            </View>
+
+            {rsvpTargets.length > 1 ? (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                <View style={styles.chipRow}>
+                  {rsvpTargets.map((t) => (
+                    <Pressable
+                      key={t.memberId}
+                      onPress={() => {
+                        setSelectedTargetId(t.memberId);
+                        setSessionRespondedKeys([]);
+                      }}
+                      style={[
+                        styles.chip,
+                        styles.chipWithAvatar,
+                        t.memberId === activeTarget.memberId &&
+                          styles.chipActive,
+                      ]}
+                    >
+                      <UserAvatar
+                        src={t.avatarUrl}
+                        name={t.avatarName ?? t.label}
+                        size="2xs"
+                      />
+                      <Text
+                        style={[
+                          styles.chipText,
+                          t.memberId === activeTarget.memberId && {
+                            color: colors.primaryText,
+                          },
+                        ]}
+                      >
+                        {t.label}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+              </ScrollView>
+            ) : null}
+
+            {visibleFollowUpEvents.length === 0 ? (
+              <Muted>Alle kommenden Termine sind beantwortet 👍</Muted>
+            ) : (
+              visibleFollowUpEvents.map((ev) => {
+                const status = getMemberRsvpStatus(ev, activeTarget.memberId);
+                const deadlineState = getRsvpDeadlineState(ev, status, nowMs);
+                return (
+                  <View key={ev.id} style={styles.eventRow}>
+                    <Pressable
+                      onPress={() => router.push(`/termine/${ev.id}`)}
+                      style={styles.eventRowHeader}
+                    >
+                      <Text style={styles.eventRowTitle}>
+                        {ev.type === "MATCH" && ev.matchDetails
+                          ? `${ev.matchDetails.isHome ? "Heim" : "Ausw."} · ${ev.matchDetails.opponentName}`
+                          : ev.title}
+                      </Text>
+                      <Muted>
+                        {formatDateTime(ev.startAt)}
+                        {ev.venue ? ` · ${ev.venue.name}` : ""}
+                      </Muted>
+                      {deadlineState && !deadlineState.isExpired ? (
+                        <Text
+                          style={
+                            deadlineState.isUrgent
+                              ? styles.warningText
+                              : styles.deadlineMuted
+                          }
+                        >
+                          Frist: {formatDateTime(deadlineState.deadlineAt)}
+                        </Text>
+                      ) : null}
+                    </Pressable>
+                    {renderRsvpButtons(ev, activeTarget.memberId)}
+                  </View>
+                );
+              })
+            )}
+
+            <Pressable
+              onPress={() => router.push("/termine")}
+              style={styles.footerLink}
+            >
+              <Text style={styles.linkText}>Alle Termine öffnen ›</Text>
+            </Pressable>
+          </Card>
+        ) : null}
+
+        {/* Zusatzrollen in Personalunion */}
+        {roleProfile.isTreasurer && !showTreasurerTop
+          ? renderTreasurerCard()
+          : null}
+        {roleProfile.isHelper && !showHelperTop ? renderHelperHubCard() : null}
+        {roleProfile.isClubAdmin && !showClubAdminTop
+          ? renderClubAdminCard()
+          : null}
+
+        {/* Handball-Saisonform & letztes Ergebnis */}
+        {renderSeasonFormCard()}
+
+        {/* Mein Spieler-Status (Fit / Verletzt / Abwesend – ruhig im persönlichen Bereich) */}
+        {roleProfile.isPlayer ? renderAvailabilityCard() : null}
 
         {/* Verknüpfte Kinder-Profile (inkl. schnellem Team-Wechsel) */}
         {me && me.guardianLinks.length > 0 ? (
@@ -1874,4 +2389,69 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
   },
   newsTitle: { color: colors.text, fontWeight: "700", fontSize: 15 },
+  freshBadge: {
+    color: colors.primary,
+    backgroundColor: "rgba(217, 93, 36, 0.16)",
+    paddingHorizontal: spacing(1.75),
+    paddingVertical: spacing(0.5),
+    borderRadius: radius.sm,
+    fontSize: 11,
+    fontWeight: "700",
+    overflow: "hidden",
+  },
+  statusAlertRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing(2.5),
+  },
+  injuredBanner: {
+    backgroundColor: "rgba(239, 68, 68, 0.14)",
+    borderColor: "rgba(239, 68, 68, 0.45)",
+  },
+  injuredText: { color: "#fca5a5" },
+  trainingHintBlock: { gap: spacing(0.5), paddingTop: spacing(0.5) },
+  trainingHintTitle: { color: colors.text, fontSize: 13, fontWeight: "600" },
+  deadlineMuted: { color: colors.textMuted, fontSize: 12, fontWeight: "600" },
+  swapHintRow: {
+    marginTop: spacing(1),
+    paddingHorizontal: spacing(3),
+    paddingVertical: spacing(2),
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    borderColor: "rgba(234, 179, 8, 0.4)",
+    backgroundColor: "rgba(234, 179, 8, 0.1)",
+  },
+  workHoursFooter: {
+    marginTop: spacing(1),
+    paddingTop: spacing(2),
+    borderTopColor: colors.border,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing(2),
+  },
+  seasonHeader: { gap: spacing(1.5) },
+  pointsBadge: { color: colors.text, fontSize: 13, fontWeight: "800" },
+  seasonScore: { fontSize: 16, fontWeight: "800" },
+  seasonFooter: {
+    paddingTop: spacing(2),
+    borderTopColor: colors.border,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    flexWrap: "wrap",
+    gap: spacing(2),
+  },
+  formRow: { flexDirection: "row", gap: spacing(1) },
+  formChip: {
+    width: 22,
+    height: 22,
+    borderRadius: 6,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  formChipText: { color: colors.primaryText, fontSize: 11, fontWeight: "800" },
 });

@@ -104,6 +104,7 @@ describe("role-dashboard domain helpers", () => {
       primaryFocus: "PLAYER",
       isPlayer: true,
       isTreasurer: true,
+      shouldLoadCarpools: true,
     });
 
     expect(

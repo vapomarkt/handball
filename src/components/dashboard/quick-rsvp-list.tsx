@@ -33,8 +33,10 @@ import type {
 import type { RsvpStatus } from "@/domain/schemas/handball";
 import {
   getMemberRsvpStatus,
+  getRsvpDeadlineState,
   isAnyMemberNominated,
 } from "@/domain/services/player-dashboard";
+import { cn } from "@/lib/utils";
 
 export interface DashboardRsvpTarget {
   memberId: string;
@@ -49,6 +51,7 @@ interface QuickRsvpListProps {
   events: EventDTO[];
   rsvpTargets: DashboardRsvpTarget[];
   isStaff: boolean;
+  nowMs?: number;
   onOptimisticRsvp: (
     eventId: string,
     memberId: string,
@@ -68,7 +71,7 @@ interface QuickRsvpListProps {
 
 type RsvpFilter = "ALL" | "OPEN";
 
-const INITIAL_VISIBLE_COUNT = 6;
+const INITIAL_VISIBLE_COUNT = 4;
 
 function formatCompactDate(iso: string) {
   return formatGermanDateTime(iso, { includeWeekday: true, includeUhr: true });
@@ -83,6 +86,7 @@ export function QuickRsvpList({
   events,
   rsvpTargets,
   isStaff,
+  nowMs,
   onOptimisticRsvp,
   onRollbackRsvp,
   onConfirmedRsvp,
@@ -92,6 +96,9 @@ export function QuickRsvpList({
     rsvpTargets[0]?.memberId ?? ""
   );
   const [expanded, setExpanded] = useState(false);
+  const [sessionRespondedKeys, setSessionRespondedKeys] = useState<string[]>(
+    []
+  );
 
   const activeTarget = useMemo(() => {
     return (
@@ -108,7 +115,16 @@ export function QuickRsvpList({
     );
   }, [events, activeTarget]);
 
-  const filteredEvents = filter === "OPEN" ? openEvents : events;
+  const filteredEvents = useMemo(() => {
+    if (filter !== "OPEN" || !activeTarget) return events;
+    const interactedSet = new Set(sessionRespondedKeys);
+    return events.filter(
+      (ev) =>
+        getMemberRsvpStatus(ev, activeTarget.memberId) === "PENDING" ||
+        interactedSet.has(`${ev.id}:${activeTarget.memberId}`)
+    );
+  }, [filter, events, activeTarget, sessionRespondedKeys]);
+
   const visibleEvents = expanded
     ? filteredEvents
     : filteredEvents.slice(0, INITIAL_VISIBLE_COUNT);
@@ -131,7 +147,10 @@ export function QuickRsvpList({
               Kommende Termine
             </CardTitle>
             {openEvents.length > 0 ? (
-              <Badge variant="outline" className="text-amber-700 border-amber-300 bg-amber-50 dark:text-amber-300 dark:border-amber-800 dark:bg-amber-950/40">
+              <Badge
+                variant="outline"
+                className="text-amber-700 border-amber-300 bg-amber-50 dark:text-amber-300 dark:border-amber-800 dark:bg-amber-950/40"
+              >
                 {openEvents.length} offen
               </Badge>
             ) : (
@@ -144,7 +163,10 @@ export function QuickRsvpList({
 
           <Tabs
             value={filter}
-            onValueChange={(v) => setFilter(v as RsvpFilter)}
+            onValueChange={(v) => {
+              setFilter(v as RsvpFilter);
+              setSessionRespondedKeys([]);
+            }}
           >
             <TabsList className="h-9">
               <TabsTrigger value="ALL" className="px-2.5 text-xs">
@@ -161,7 +183,10 @@ export function QuickRsvpList({
           <FilterChips
             ariaLabel="Rückmeldung für Person wählen"
             value={activeTarget.memberId}
-            onChange={setSelectedTargetId}
+            onChange={(memberId) => {
+              setSelectedTargetId(memberId);
+              setSessionRespondedKeys([]);
+            }}
             options={rsvpTargets.map((t) => ({
               value: t.memberId,
               label: t.label,
@@ -186,13 +211,15 @@ export function QuickRsvpList({
               Alle kommenden Termine sind beantwortet
             </p>
             <p className="text-xs text-muted-foreground mt-0.5">
-              Über den Tab „Alle“ kannst du deine Rückmeldungen jederzeit anpassen.
+              Über den Tab „Alle“ kannst du deine Rückmeldungen jederzeit
+              anpassen.
             </p>
           </div>
         ) : (
           <div className="divide-y divide-border">
             {visibleEvents.map((ev) => {
               const status = getMemberRsvpStatus(ev, activeTarget.memberId);
+              const deadlineState = getRsvpDeadlineState(ev, status, nowMs);
               const nominated = isAnyMemberNominated(ev, [
                 activeTarget.memberId,
               ]);
@@ -247,6 +274,21 @@ export function QuickRsvpList({
                           <span className="truncate">{ev.venue.name}</span>
                         </span>
                       )}
+                      {deadlineState && !deadlineState.isExpired && (
+                        <span
+                          className={cn(
+                            "font-medium",
+                            deadlineState.isUrgent
+                              ? "text-amber-700 dark:text-amber-400"
+                              : "text-muted-foreground"
+                          )}
+                        >
+                          Frist{" "}
+                          {formatGermanDateTime(deadlineState.deadlineAt, {
+                            includeWeekday: true,
+                          })}
+                        </span>
+                      )}
                     </div>
                   </Link>
 
@@ -261,9 +303,19 @@ export function QuickRsvpList({
                       isCancelled={ev.isCancelled}
                       isStaff={isStaff}
                       size="compact"
-                      onOptimisticStatus={(nextStatus) =>
-                        onOptimisticRsvp(ev.id, activeTarget.memberId, nextStatus)
-                      }
+                      onOptimisticStatus={(nextStatus) => {
+                        if (filter === "OPEN") {
+                          const key = `${ev.id}:${activeTarget.memberId}`;
+                          setSessionRespondedKeys((prev) =>
+                            prev.includes(key) ? prev : [...prev, key]
+                          );
+                        }
+                        onOptimisticRsvp(
+                          ev.id,
+                          activeTarget.memberId,
+                          nextStatus
+                        );
+                      }}
                       onRollbackStatus={() =>
                         onRollbackRsvp(ev.id, activeTarget.memberId, status)
                       }

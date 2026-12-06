@@ -94,7 +94,7 @@ export function resolveDashboardRoleProfile(
     isHelper,
     isClubAdmin,
     shouldLoadClubWideDuties: isHelper || isClubAdmin,
-    shouldLoadCarpools: isParent || isTeamManager,
+    shouldLoadCarpools: isPlayer || isParent || isTeamManager,
   };
 }
 

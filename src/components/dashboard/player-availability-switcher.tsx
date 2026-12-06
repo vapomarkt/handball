@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { Activity, Ban, CheckCircle2, Loader2 } from "lucide-react";
 import type { MeMembership } from "@/components/providers/app-context";
+import { Button } from "@/components/ui/button";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import {
   AVAILABILITY_STATUS_LABELS,
@@ -47,6 +48,112 @@ const STATUS_OPTIONS: ReadonlyArray<{
       "bg-amber-600 text-white shadow-xs dark:bg-amber-600 dark:text-white",
   },
 ];
+
+/**
+ * Kompakter 1-Zeilen-Hinweis am Seitenanfang – nur sichtbar bei Abweichung vom
+ * Normalzustand (Verletzt oder Abwesend), damit genesene Spieler mit 1 Klick
+ * wieder auf „Fit“ wechseln können, ohne fitten Spielern Above-the-Fold-Platz zu nehmen.
+ */
+export function PlayerStatusDeviationBanner({
+  teamId,
+  membership,
+  onStatusSaved,
+}: Omit<PlayerAvailabilitySwitcherProps, "avatarUrl">) {
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  if (membership.availabilityStatus === "FIT") {
+    return null;
+  }
+
+  const isInjured = membership.availabilityStatus === "INJURED";
+  const Icon = isInjured ? Activity : Ban;
+
+  async function handleResetFit() {
+    if (saving) return;
+    setError(null);
+    setSaving(true);
+    try {
+      const res = await fetch("/api/v1/me/profile", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          teamId,
+          availabilityStatus: "FIT",
+        }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => null);
+        setError(
+          data?.error?.message || "Status konnte nicht aktualisiert werden."
+        );
+        return;
+      }
+      await onStatusSaved();
+    } catch {
+      setError("Netzwerkfehler beim Aktualisieren des Status.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div
+      className={cn(
+        "rounded-xl border px-4 py-3 space-y-1.5",
+        isInjured
+          ? "border-rose-300/80 bg-rose-50/75 dark:border-rose-800/80 dark:bg-rose-950/35"
+          : "border-amber-300/80 bg-amber-50/75 dark:border-amber-800/80 dark:bg-amber-950/35"
+      )}
+    >
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <Icon
+            className={cn(
+              "h-4 w-4 shrink-0",
+              isInjured
+                ? "text-rose-700 dark:text-rose-300"
+                : "text-amber-700 dark:text-amber-300"
+            )}
+          />
+          <p
+            className={cn(
+              "text-xs sm:text-sm font-semibold truncate",
+              isInjured
+                ? "text-rose-950 dark:text-rose-100"
+                : "text-amber-950 dark:text-amber-100"
+            )}
+          >
+            Dein Status:{" "}
+            {AVAILABILITY_STATUS_LABELS[membership.availabilityStatus]} ·
+            Trainer sehen dich als nicht einsatzbereit
+          </p>
+        </div>
+
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={saving}
+          onClick={() => void handleResetFit()}
+          className="min-h-9 shrink-0 bg-background/80 text-xs"
+        >
+          {saving ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+          )}
+          <span>Wieder fit</span>
+        </Button>
+      </div>
+      {error && (
+        <p role="alert" className="text-xs text-red-600 dark:text-red-400">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
 
 export function PlayerAvailabilitySwitcher({
   teamId,

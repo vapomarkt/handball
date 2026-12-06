@@ -7,6 +7,7 @@ import {
   ChevronRight,
   Clock,
   RefreshCw,
+  ShieldAlert,
   Users,
 } from "lucide-react";
 import {
@@ -23,6 +24,7 @@ import {
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { formatGermanDate, formatGermanDateTime } from "@/domain/date-time";
 import type { LeagueSyncChangeLogDTO } from "@/domain/schemas/league";
+import { formatMemberAvailabilityDetails } from "@/domain/services/availability-helpers";
 import type {
   StaffEventReadinessItem,
   UnavailablePlayerItem,
@@ -180,29 +182,88 @@ export function StaffReadinessCard({
                   </Link>
                 </div>
               </CardHeader>
-              <CardContent className="pt-0 flex flex-wrap gap-1.5">
-                {unavailablePlayers.slice(0, 8).map((p) => (
-                  <Badge
-                    key={p.memberId}
-                    variant={p.status === "INJURED" ? "injured" : "unavailable"}
-                    className="gap-1.5 pl-1"
-                  >
-                    <UserAvatar
-                      src={p.avatarUrl}
-                      name={p.name}
-                      size="2xs"
-                      decorative
-                    />
-                    <span>
-                      {p.jerseyNumber ? `#${p.jerseyNumber} ` : ""}
-                      {p.name}
-                    </span>
-                  </Badge>
-                ))}
+              <CardContent className="pt-0 divide-y divide-border">
+                {unavailablePlayers.slice(0, 8).map((p) => {
+                  const summary = formatMemberAvailabilityDetails({
+                    availabilityStatus: p.status,
+                    injuryBodyArea: p.injuryBodyArea,
+                    injuryCapability: p.injuryCapability,
+                    medicalSportsBan: p.medicalSportsBan,
+                    unavailableUntil: p.unavailableUntil,
+                    injuryNote: p.injuryNote,
+                  });
+                  const metaLine =
+                    summary.summaryParts.length > 0
+                      ? summary.summaryParts.join(" · ")
+                      : p.injuryNote?.trim() || null;
+
+                  return (
+                    <Link
+                      key={p.memberId}
+                      href={`/team?memberId=${encodeURIComponent(p.memberId)}`}
+                      className="group flex items-center justify-between gap-2.5 py-2 first:pt-0 last:pb-0"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <UserAvatar
+                          src={p.avatarUrl}
+                          name={p.name}
+                          size="xs"
+                          decorative
+                        />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="text-xs sm:text-sm font-semibold text-foreground group-hover:text-primary transition-colors truncate">
+                              {p.jerseyNumber ? `#${p.jerseyNumber} ` : ""}
+                              {p.name}
+                            </span>
+                            {p.medicalSportsBan ? (
+                              <Badge
+                                variant="injured"
+                                className="gap-1 shrink-0"
+                              >
+                                <ShieldAlert className="h-3 w-3" />
+                                Sportverbot
+                              </Badge>
+                            ) : (
+                              <Badge
+                                variant={
+                                  p.status === "INJURED"
+                                    ? "injured"
+                                    : "unavailable"
+                                }
+                                className="shrink-0"
+                              >
+                                {p.status === "INJURED"
+                                  ? "Verletzt"
+                                  : "Abwesend"}
+                              </Badge>
+                            )}
+                          </div>
+                          {metaLine && (
+                            <p
+                              className={cn(
+                                "text-[11px] truncate mt-0.5",
+                                p.isExpired
+                                  ? "text-amber-700 dark:text-amber-300 font-medium"
+                                  : "text-muted-foreground"
+                              )}
+                            >
+                              {metaLine}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                      <ChevronRight
+                        className="h-3.5 w-3.5 text-muted-foreground group-hover:text-primary shrink-0"
+                        aria-hidden="true"
+                      />
+                    </Link>
+                  );
+                })}
                 {unavailablePlayers.length > 8 && (
-                  <Badge variant="outline">
-                    +{unavailablePlayers.length - 8} weitere
-                  </Badge>
+                  <p className="pt-2 text-xs text-muted-foreground">
+                    +{unavailablePlayers.length - 8} weitere im Kader
+                  </p>
                 )}
               </CardContent>
             </Card>

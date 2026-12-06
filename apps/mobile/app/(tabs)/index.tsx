@@ -8,8 +8,10 @@ import {
   EVENT_TYPE_LABELS,
   formatBuffetQuantity,
   formatCentsEur,
+  formatGermanCalendarDate,
   formatGermanDate,
   formatGermanTime,
+  formatMemberAvailabilityDetails,
   formatMemberRoles,
   getChildrenMissingEmergencyContact,
   getClubAdminSummary,
@@ -44,7 +46,9 @@ import {
   type CashboxOverviewDTO,
   type EventDTO,
   type MatchOutcome,
+  type MeGuardianLinkDTO,
   type MePayloadDTO,
+  type QuickProfileUpdateInput,
   type RsvpStatus,
   type TeamPollDTO,
 } from "@throwoff/shared";
@@ -60,6 +64,11 @@ import {
   TextInput,
   View,
 } from "react-native";
+import {
+  AvailabilityDetailsModal,
+  type MobileAvailabilityDetailsSubmit,
+  type MobileAvailabilityDetailsValues,
+} from "../../src/components/availability-details-modal";
 import {
   Body,
   Button,
@@ -140,6 +149,18 @@ export default function DashboardScreen() {
   const [declineTargetKey, setDeclineTargetKey] = useState<string | null>(null);
   const [declineNote, setDeclineNote] = useState("");
   const [actionError, setActionError] = useState<string | null>(null);
+  const [availabilityNotice, setAvailabilityNotice] = useState<string | null>(
+    null
+  );
+  const [availabilityModal, setAvailabilityModal] = useState<{
+    mode: "self" | "child";
+    memberId: string;
+    subjectName: string | null;
+    targetStatus: "INJURED" | "UNAVAILABLE";
+    isNewTransition: boolean;
+    initialValues: MobileAvailabilityDetailsValues;
+    includeTeamEvents: boolean;
+  } | null>(null);
   const [recentlyVotedPolls, setRecentlyVotedPolls] = useState<
     Record<string, TeamPollDTO>
   >({});
@@ -255,20 +276,70 @@ export default function DashboardScreen() {
   }, [me, activeMembership]);
 
   const availabilityMutation = useMutation({
-    mutationFn: (availabilityStatus: AvailabilityStatus) =>
-      api.updateMyProfile({ teamId: teamId!, availabilityStatus }),
-    onMutate: async (nextStatus) => {
+    mutationFn: (payload: Partial<QuickProfileUpdateInput>) =>
+      api.updateMyProfile(payload),
+    onMutate: async (payload) => {
+      setActionError(null);
       await queryClient.cancelQueries({ queryKey: queryKeys.me });
       const previous = queryClient.getQueryData<MePayloadDTO>(queryKeys.me);
-      if (previous && teamId) {
+      if (previous) {
         queryClient.setQueryData<MePayloadDTO>(queryKeys.me, {
           ...previous,
-          memberships: previous.memberships.map((m) =>
-            m.team.id === teamId ? { ...m, availabilityStatus: nextStatus } : m
-          ),
+          memberships:
+            payload.availabilityStatus && teamId
+              ? previous.memberships.map((m) =>
+                  m.team.id === teamId
+                    ? {
+                        ...m,
+                        availabilityStatus: payload.availabilityStatus!,
+                        ...(payload.availabilityStatus === "FIT"
+                          ? {
+                              injuryBodyArea: null,
+                              injuryCapability: null,
+                              medicalSportsBan: false,
+                              unavailableUntil: null,
+                              injuryNote: null,
+                            }
+                          : {}),
+                      }
+                    : m
+                )
+              : previous.memberships,
+          guardianLinks:
+            payload.childMemberId && payload.childAvailabilityStatus
+              ? previous.guardianLinks.map((g) =>
+                  g.childMemberId === payload.childMemberId
+                    ? {
+                        ...g,
+                        childAvailabilityStatus:
+                          payload.childAvailabilityStatus!,
+                        ...(payload.childAvailabilityStatus === "FIT"
+                          ? {
+                              childInjuryBodyArea: null,
+                              childInjuryCapability: null,
+                              childMedicalSportsBan: false,
+                              childUnavailableUntil: null,
+                              childInjuryNote: null,
+                            }
+                          : {}),
+                      }
+                    : g
+                )
+              : previous.guardianLinks,
         });
       }
       return { previous };
+    },
+    onSuccess: (res) => {
+      const declined =
+        (res.declinedEventCount ?? 0) + (res.childDeclinedEventCount ?? 0);
+      if (declined > 0) {
+        setAvailabilityNotice(
+          `Status gespeichert · ${declined} ${
+            declined === 1 ? "Termin" : "Termine"
+          } abgesagt.`
+        );
+      }
     },
     onError: (_err, _vars, ctx) => {
       if (ctx?.previous) {
@@ -277,6 +348,14 @@ export default function DashboardScreen() {
     },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.me });
+      if (teamId) {
+        void queryClient.invalidateQueries({
+          queryKey: queryKeys.events(teamId),
+        });
+        void queryClient.invalidateQueries({
+          queryKey: queryKeys.members(teamId),
+        });
+      }
     },
   });
 
@@ -1059,6 +1138,20 @@ export default function DashboardScreen() {
       return null;
     }
     const isInjured = activeMembership.availabilityStatus === "INJURED";
+    const formatted = formatMemberAvailabilityDetails({
+      availabilityStatus: activeMembership.availabilityStatus,
+      injuryBodyArea: activeMembership.injuryBodyArea ?? null,
+      injuryCapability: activeMembership.injuryCapability ?? null,
+      medicalSportsBan: activeMembership.medicalSportsBan ?? false,
+      unavailableUntil: activeMembership.unavailableUntil ?? null,
+      injuryNote: activeMembership.injuryNote ?? null,
+    });
+    const detailSubline =
+      formatted.summaryParts.length > 0
+        ? formatted.summaryParts.join(" · ")
+        : activeMembership.injuryNote ||
+          "Trainer sehen dich als nicht einsatzbereit";
+
     return (
       <View
         style={[
@@ -1067,24 +1160,47 @@ export default function DashboardScreen() {
           styles.statusAlertRow,
         ]}
       >
-        <Text
-          style={[
-            styles.finesText,
-            isInjured && styles.injuredText,
-            styles.flex,
-          ]}
-        >
-          Dein Status:{" "}
-          {AVAILABILITY_STATUS_LABELS[activeMembership.availabilityStatus]} ·
-          Trainer sehen dich als nicht einsatzbereit
-        </Text>
-        <Pressable
-          disabled={availabilityMutation.isPending}
-          onPress={() => availabilityMutation.mutate("FIT")}
-          style={styles.inlineActionBtn}
-        >
-          <Text style={styles.inlineActionText}>✓ Wieder fit</Text>
-        </Pressable>
+        <View style={styles.flex}>
+          <Text
+            style={[
+              styles.finesText,
+              isInjured && styles.injuredText,
+            ]}
+          >
+            Dein Status: {formatted.badgeLabel}
+            {formatted.isExpired ? " · abgelaufen" : ""}
+          </Text>
+          <Muted>{detailSubline}</Muted>
+        </View>
+        <View style={styles.expiryActions}>
+          <Pressable
+            onPress={() =>
+              openSelfAvailabilityModal(
+                activeMembership.availabilityStatus as
+                  | "INJURED"
+                  | "UNAVAILABLE",
+                false
+              )
+            }
+            style={styles.expiryBtnGhost}
+          >
+            <Text style={styles.expiryBtnGhostText}>
+              {formatted.hasDetails ? "Details" : "Ergänzen"}
+            </Text>
+          </Pressable>
+          <Pressable
+            disabled={availabilityMutation.isPending}
+            onPress={() =>
+              availabilityMutation.mutate({
+                teamId: teamId!,
+                availabilityStatus: "FIT",
+              })
+            }
+            style={styles.inlineActionBtn}
+          >
+            <Text style={styles.inlineActionText}>✓ Fit</Text>
+          </Pressable>
+        </View>
       </View>
     );
   }
@@ -1326,8 +1442,96 @@ export default function DashboardScreen() {
     );
   }
 
+  function openSelfAvailabilityModal(
+    targetStatus: "INJURED" | "UNAVAILABLE",
+    isNewTransition: boolean
+  ) {
+    if (!activeMembership) return;
+    setAvailabilityNotice(null);
+    setAvailabilityModal({
+      mode: "self",
+      memberId: activeMembership.memberId,
+      subjectName: null,
+      targetStatus,
+      isNewTransition,
+      includeTeamEvents: true,
+      initialValues: {
+        injuryBodyArea: activeMembership.injuryBodyArea ?? null,
+        injuryCapability: activeMembership.injuryCapability ?? null,
+        medicalSportsBan: activeMembership.medicalSportsBan ?? false,
+        unavailableUntil: activeMembership.unavailableUntil ?? null,
+        injuryNote: activeMembership.injuryNote ?? null,
+      },
+    });
+  }
+
+  function openChildAvailabilityModal(
+    link: MeGuardianLinkDTO,
+    targetStatus: "INJURED" | "UNAVAILABLE",
+    isNewTransition: boolean
+  ) {
+    setAvailabilityNotice(null);
+    setAvailabilityModal({
+      mode: "child",
+      memberId: link.childMemberId,
+      subjectName: link.childFirstName,
+      targetStatus,
+      isNewTransition,
+      includeTeamEvents: link.teamId === teamId,
+      initialValues: {
+        injuryBodyArea: link.childInjuryBodyArea ?? null,
+        injuryCapability: link.childInjuryCapability ?? null,
+        medicalSportsBan: link.childMedicalSportsBan ?? false,
+        unavailableUntil: link.childUnavailableUntil ?? null,
+        injuryNote: link.childInjuryNote ?? null,
+      },
+    });
+  }
+
+  async function handleAvailabilityModalSubmit(
+    payload: MobileAvailabilityDetailsSubmit
+  ) {
+    if (!availabilityModal || !teamId) return;
+    if (availabilityModal.mode === "self") {
+      await availabilityMutation.mutateAsync({
+        teamId,
+        availabilityStatus: payload.availabilityStatus,
+        injuryBodyArea: payload.injuryBodyArea,
+        injuryCapability: payload.injuryCapability,
+        medicalSportsBan: payload.medicalSportsBan,
+        unavailableUntil: payload.unavailableUntil,
+        injuryNote: payload.injuryNote,
+        declineUpcomingEvents: payload.declineUpcomingEvents,
+      });
+    } else {
+      await availabilityMutation.mutateAsync({
+        childMemberId: availabilityModal.memberId,
+        childAvailabilityStatus: payload.availabilityStatus,
+        childInjuryBodyArea: payload.injuryBodyArea,
+        childInjuryCapability: payload.injuryCapability,
+        childMedicalSportsBan: payload.medicalSportsBan,
+        childUnavailableUntil: payload.unavailableUntil,
+        childInjuryNote: payload.injuryNote,
+        childDeclineUpcomingEvents: payload.declineUpcomingEvents,
+      });
+    }
+  }
+
   function renderAvailabilityCard() {
     if (!activeMembership || !roleProfile.isPlayer) return null;
+    const formatted = formatMemberAvailabilityDetails({
+      availabilityStatus: activeMembership.availabilityStatus,
+      injuryBodyArea: activeMembership.injuryBodyArea ?? null,
+      injuryCapability: activeMembership.injuryCapability ?? null,
+      medicalSportsBan: activeMembership.medicalSportsBan ?? false,
+      unavailableUntil: activeMembership.unavailableUntil ?? null,
+      injuryNote: activeMembership.injuryNote ?? null,
+    });
+    const detailLine =
+      formatted.summaryParts.length > 0
+        ? formatted.summaryParts.join(" · ")
+        : activeMembership.injuryNote || "Keine Details hinterlegt (optional)";
+
     return (
       <Card style={styles.statusCard}>
         <View style={styles.statusHeader}>
@@ -1349,7 +1553,18 @@ export default function DashboardScreen() {
                 key={opt.value}
                 accessibilityRole="button"
                 accessibilityState={{ selected: active }}
-                onPress={() => availabilityMutation.mutate(opt.value)}
+                onPress={() => {
+                  setAvailabilityNotice(null);
+                  if (opt.value === "FIT") {
+                    if (active) return;
+                    availabilityMutation.mutate({
+                      teamId: teamId!,
+                      availabilityStatus: "FIT",
+                    });
+                  } else {
+                    openSelfAvailabilityModal(opt.value, !active);
+                  }
+                }}
                 style={[
                   styles.rsvpPill,
                   active && {
@@ -1370,6 +1585,70 @@ export default function DashboardScreen() {
             );
           })}
         </View>
+
+        {activeMembership.availabilityStatus !== "FIT" ? (
+          <View style={styles.availabilityMetaRow}>
+            <Text style={styles.availabilityMetaText} numberOfLines={2}>
+              {detailLine}
+            </Text>
+            <Pressable
+              onPress={() =>
+                openSelfAvailabilityModal(
+                  activeMembership.availabilityStatus as
+                    | "INJURED"
+                    | "UNAVAILABLE",
+                  false
+                )
+              }
+            >
+              <Text style={styles.availabilityEditLink}>
+                {formatted.hasDetails ? "Bearbeiten" : "Details"}
+              </Text>
+            </Pressable>
+          </View>
+        ) : null}
+
+        {activeMembership.availabilityStatus !== "FIT" &&
+        formatted.isExpired &&
+        activeMembership.unavailableUntil ? (
+          <View style={styles.expiryBanner}>
+            <Text style={styles.expiryText}>
+              Zeitraum endete am{" "}
+              {formatGermanCalendarDate(activeMembership.unavailableUntil)} –
+              wieder fit?
+            </Text>
+            <View style={styles.expiryActions}>
+              <Pressable
+                onPress={() =>
+                  availabilityMutation.mutate({
+                    teamId: teamId!,
+                    availabilityStatus: "FIT",
+                  })
+                }
+                style={styles.expiryBtnPrimary}
+              >
+                <Text style={styles.expiryBtnPrimaryText}>Wieder Fit</Text>
+              </Pressable>
+              <Pressable
+                onPress={() =>
+                  openSelfAvailabilityModal(
+                    activeMembership.availabilityStatus as
+                      | "INJURED"
+                      | "UNAVAILABLE",
+                    false
+                  )
+                }
+                style={styles.expiryBtnGhost}
+              >
+                <Text style={styles.expiryBtnGhostText}>Verlängern</Text>
+              </Pressable>
+            </View>
+          </View>
+        ) : null}
+
+        {availabilityNotice ? (
+          <Text style={styles.availabilityNotice}>{availabilityNotice}</Text>
+        ) : null}
       </Card>
     );
   }
@@ -1786,20 +2065,67 @@ export default function DashboardScreen() {
         {roleProfile.isStaff && unavailablePlayers.length > 0 ? (
           <Card>
             <Title>Aktuelle Ausfälle ({unavailablePlayers.length})</Title>
-            <View style={styles.unavailableWrap}>
-              {unavailablePlayers.slice(0, 8).map((p) => (
-                <View key={p.memberId} style={styles.unavailableChip}>
-                  <UserAvatar
-                    src={p.avatarUrl}
-                    name={p.name}
-                    size="2xs"
-                  />
-                  <Text style={styles.unavailableText}>
-                    {p.jerseyNumber ? `#${p.jerseyNumber} ` : ""}
-                    {p.name}
-                  </Text>
-                </View>
-              ))}
+            <View style={styles.unavailableList}>
+              {unavailablePlayers.slice(0, 8).map((p) => {
+                const summary = formatMemberAvailabilityDetails({
+                  availabilityStatus: p.status,
+                  injuryBodyArea: p.injuryBodyArea,
+                  injuryCapability: p.injuryCapability,
+                  medicalSportsBan: p.medicalSportsBan,
+                  unavailableUntil: p.unavailableUntil,
+                  injuryNote: p.injuryNote,
+                });
+                const metaLine =
+                  summary.summaryParts.length > 0
+                    ? summary.summaryParts.join(" · ")
+                    : p.injuryNote?.trim() || null;
+                return (
+                  <Pressable
+                    key={p.memberId}
+                    onPress={() => router.push("/team")}
+                    style={styles.unavailableRow}
+                  >
+                    <UserAvatar
+                      src={p.avatarUrl}
+                      name={p.name}
+                      size="xs"
+                    />
+                    <View style={styles.flex}>
+                      <View style={styles.rowBetween}>
+                        <Text style={styles.unavailableText} numberOfLines={1}>
+                          {p.jerseyNumber ? `#${p.jerseyNumber} ` : ""}
+                          {p.name}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.unavailableBadge,
+                            p.status === "INJURED"
+                              ? styles.unavailableBadgeDanger
+                              : styles.unavailableBadgeWarn,
+                          ]}
+                        >
+                          {p.medicalSportsBan
+                            ? "Sportverbot"
+                            : p.status === "INJURED"
+                              ? "Verletzt"
+                              : "Abwesend"}
+                        </Text>
+                      </View>
+                      {metaLine ? (
+                        <Text
+                          style={[
+                            styles.unavailableMeta,
+                            p.isExpired && styles.unavailableMetaExpired,
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {metaLine}
+                        </Text>
+                      ) : null}
+                    </View>
+                  </Pressable>
+                );
+              })}
             </View>
           </Card>
         ) : null}
@@ -2064,35 +2390,114 @@ export default function DashboardScreen() {
         {/* Mein Spieler-Status (Fit / Verletzt / Abwesend – ruhig im persönlichen Bereich) */}
         {roleProfile.isPlayer ? renderAvailabilityCard() : null}
 
-        {/* Verknüpfte Kinder-Profile (inkl. schnellem Team-Wechsel) */}
+        {/* Verknüpfte Kinder-Profile (inkl. Statusmeldung & schnellem Team-Wechsel) */}
         {me && me.guardianLinks.length > 0 ? (
           <Card>
             <Title>Verknüpfte Kinder-Profile</Title>
             {me.guardianLinks.map((link) => {
               const isOtherTeam = link.teamId !== activeTeam.teamId;
+              const childStatus = link.childAvailabilityStatus ?? "FIT";
+              const childFormatted = formatMemberAvailabilityDetails({
+                availabilityStatus: childStatus,
+                injuryBodyArea: link.childInjuryBodyArea ?? null,
+                injuryCapability: link.childInjuryCapability ?? null,
+                medicalSportsBan: link.childMedicalSportsBan ?? false,
+                unavailableUntil: link.childUnavailableUntil ?? null,
+                injuryNote: link.childInjuryNote ?? null,
+              });
               return (
-                <View key={link.id} style={styles.actionRow}>
-                  <UserAvatar
-                    src={link.childAvatarUrl}
-                    firstName={link.childFirstName}
-                    lastName={link.childLastName}
-                    size="sm"
-                  />
-                  <View style={styles.flex}>
-                    <Text style={styles.newsTitle}>
-                      {link.childFirstName} {link.childLastName}
-                    </Text>
-                    <Muted>
-                      {link.teamName} · {link.relationship}
-                    </Muted>
+                <View key={link.id} style={styles.childCard}>
+                  <View style={styles.actionRow}>
+                    <UserAvatar
+                      src={link.childAvatarUrl}
+                      firstName={link.childFirstName}
+                      lastName={link.childLastName}
+                      size="sm"
+                    />
+                    <View style={styles.flex}>
+                      <Text style={styles.newsTitle}>
+                        {link.childFirstName} {link.childLastName}
+                      </Text>
+                      <Muted>
+                        {link.teamName} · {link.relationship}
+                      </Muted>
+                    </View>
+                    {isOtherTeam ? (
+                      <Pressable
+                        onPress={() => setActiveTeamId(link.teamId)}
+                        style={styles.inlineActionBtn}
+                      >
+                        <Text style={styles.inlineActionText}>Wechseln</Text>
+                      </Pressable>
+                    ) : null}
                   </View>
-                  {isOtherTeam ? (
-                    <Pressable
-                      onPress={() => setActiveTeamId(link.teamId)}
-                      style={styles.inlineActionBtn}
-                    >
-                      <Text style={styles.inlineActionText}>Wechseln</Text>
-                    </Pressable>
+
+                  <View style={styles.rsvpButtonRow}>
+                    {STATUS_OPTIONS.map((opt) => {
+                      const active = childStatus === opt.value;
+                      return (
+                        <Pressable
+                          key={opt.value}
+                          onPress={() => {
+                            if (opt.value === "FIT") {
+                              if (active) return;
+                              availabilityMutation.mutate({
+                                childMemberId: link.childMemberId,
+                                childAvailabilityStatus: "FIT",
+                              });
+                            } else {
+                              openChildAvailabilityModal(
+                                link,
+                                opt.value,
+                                !active
+                              );
+                            }
+                          }}
+                          style={[
+                            styles.rsvpPill,
+                            active && {
+                              backgroundColor: opt.activeBg,
+                              borderColor: opt.activeBg,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.rsvpPillText,
+                              active && styles.rsvpPillTextActive,
+                            ]}
+                          >
+                            {opt.label}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+
+                  {childStatus !== "FIT" ? (
+                    <View style={styles.availabilityMetaRow}>
+                      <Text
+                        style={styles.availabilityMetaText}
+                        numberOfLines={2}
+                      >
+                        {childFormatted.summaryParts.length > 0
+                          ? childFormatted.summaryParts.join(" · ")
+                          : link.childInjuryNote || "Keine Details hinterlegt"}
+                      </Text>
+                      <Pressable
+                        onPress={() =>
+                          openChildAvailabilityModal(
+                            link,
+                            childStatus as "INJURED" | "UNAVAILABLE",
+                            false
+                          )
+                        }
+                      >
+                        <Text style={styles.availabilityEditLink}>
+                          {childFormatted.hasDetails ? "Bearbeiten" : "Details"}
+                        </Text>
+                      </Pressable>
+                    </View>
                   ) : null}
                 </View>
               );
@@ -2102,6 +2507,29 @@ export default function DashboardScreen() {
 
         <Button label="Abmelden" variant="secondary" onPress={logout} />
       </ScrollView>
+
+      <AvailabilityDetailsModal
+        visible={availabilityModal !== null}
+        onClose={() => setAvailabilityModal(null)}
+        targetStatus={availabilityModal?.targetStatus ?? "INJURED"}
+        subjectName={availabilityModal?.subjectName ?? null}
+        isNewStatusTransition={availabilityModal?.isNewTransition ?? true}
+        memberId={availabilityModal?.memberId ?? ""}
+        isStaff={roleProfile.isStaff}
+        initialValues={
+          availabilityModal?.initialValues ?? {
+            injuryBodyArea: null,
+            injuryCapability: null,
+            medicalSportsBan: false,
+            unavailableUntil: null,
+            injuryNote: null,
+          }
+        }
+        upcomingEvents={
+          availabilityModal?.includeTeamEvents ? upcomingEvents : []
+        }
+        onSubmit={handleAvailabilityModalSubmit}
+      />
     </Screen>
   );
 }
@@ -2454,4 +2882,87 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   formChipText: { color: colors.primaryText, fontSize: 11, fontWeight: "800" },
+  availabilityMetaRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing(2),
+    paddingTop: spacing(1.5),
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+  },
+  availabilityMetaText: { color: colors.textMuted, fontSize: 12, flex: 1 },
+  availabilityEditLink: {
+    color: colors.primary,
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  availabilityNotice: {
+    color: colors.success,
+    fontSize: 12,
+    fontWeight: "600",
+  },
+  expiryBanner: {
+    backgroundColor: "rgba(234, 179, 8, 0.14)",
+    borderColor: "rgba(234, 179, 8, 0.45)",
+    borderWidth: 1,
+    borderRadius: radius.md,
+    padding: spacing(2.5),
+    gap: spacing(2),
+  },
+  expiryText: { color: "#fde047", fontSize: 12, fontWeight: "600" },
+  expiryActions: { flexDirection: "row", gap: spacing(2) },
+  expiryBtnPrimary: {
+    backgroundColor: colors.success,
+    borderRadius: radius.sm,
+    paddingHorizontal: spacing(3),
+    paddingVertical: spacing(1.5),
+  },
+  expiryBtnPrimaryText: {
+    color: colors.primaryText,
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  expiryBtnGhost: {
+    backgroundColor: colors.surfaceAlt,
+    borderRadius: radius.sm,
+    paddingHorizontal: spacing(3),
+    paddingVertical: spacing(1.5),
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  expiryBtnGhostText: { color: colors.text, fontSize: 12, fontWeight: "600" },
+  unavailableList: { gap: spacing(2) },
+  unavailableRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing(2.5),
+    paddingTop: spacing(2),
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+  },
+  unavailableBadge: {
+    fontSize: 11,
+    fontWeight: "700",
+    paddingHorizontal: spacing(2),
+    paddingVertical: 2,
+    borderRadius: radius.sm,
+    overflow: "hidden",
+  },
+  unavailableBadgeDanger: {
+    backgroundColor: "rgba(239, 68, 68, 0.2)",
+    color: "#fca5a5",
+  },
+  unavailableBadgeWarn: {
+    backgroundColor: "rgba(234, 179, 8, 0.2)",
+    color: "#fde047",
+  },
+  unavailableMeta: { color: colors.textMuted, fontSize: 12, marginTop: 2 },
+  unavailableMetaExpired: { color: "#fde047" },
+  childCard: {
+    gap: spacing(2),
+    paddingTop: spacing(2),
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+  },
 });

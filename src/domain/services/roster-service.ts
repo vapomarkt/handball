@@ -23,6 +23,9 @@ import {
   getPrimaryMemberRole,
   hasMemberRole,
   normalizeMemberRoles,
+  type AvailabilityStatus,
+  type InjuryBodyArea,
+  type InjuryTrainingCapability,
   type MemberRole,
 } from "../schemas/handball";
 import { LeagueAgeGroup } from "../schemas/league-catalog";
@@ -57,6 +60,84 @@ function isYouthTeamAgeGroup(
   ageGroup: LeagueAgeGroup | null | undefined
 ): boolean {
   return Boolean(ageGroup && YOUTH_AGE_GROUPS.has(ageGroup));
+}
+
+function normalizeAvailabilityForCreate(
+  input: ReturnType<typeof CreateTeamMemberSchema.parse>
+) {
+  if (input.availabilityStatus === "FIT") {
+    return {
+      ...input,
+      injuryBodyArea: null,
+      injuryCapability: null,
+      medicalSportsBan: false,
+      unavailableUntil: null,
+    };
+  }
+  if (input.availabilityStatus === "UNAVAILABLE") {
+    return {
+      ...input,
+      injuryBodyArea: null,
+      injuryCapability: null,
+      medicalSportsBan: false,
+    };
+  }
+  return input;
+}
+
+function normalizeAvailabilityForUpdate<
+  T extends {
+    availabilityStatus?: AvailabilityStatus;
+    injuryNote?: string | null;
+    injuryBodyArea?: InjuryBodyArea | null;
+    injuryCapability?: InjuryTrainingCapability | null;
+    medicalSportsBan?: boolean;
+    unavailableUntil?: string | null;
+  },
+>(existing: TeamMemberEntity, patch: T): T {
+  const touchesAvailability =
+    patch.availabilityStatus !== undefined ||
+    patch.injuryBodyArea !== undefined ||
+    patch.injuryCapability !== undefined ||
+    patch.medicalSportsBan !== undefined ||
+    patch.unavailableUntil !== undefined;
+  if (!touchesAvailability) {
+    return patch;
+  }
+
+  const nextStatus = patch.availabilityStatus ?? existing.availabilityStatus;
+  const transitionedToFit =
+    existing.availabilityStatus !== "FIT" && patch.availabilityStatus === "FIT";
+  const transitionedFromInjuredToUnavailable =
+    existing.availabilityStatus === "INJURED" &&
+    patch.availabilityStatus === "UNAVAILABLE";
+
+  if (nextStatus === "FIT") {
+    return {
+      ...patch,
+      injuryBodyArea: null,
+      injuryCapability: null,
+      medicalSportsBan: false,
+      unavailableUntil: null,
+      ...(transitionedToFit && patch.injuryNote === undefined
+        ? { injuryNote: null }
+        : {}),
+    };
+  }
+
+  if (nextStatus === "UNAVAILABLE") {
+    return {
+      ...patch,
+      injuryBodyArea: null,
+      injuryCapability: null,
+      medicalSportsBan: false,
+      ...(transitionedFromInjuredToUnavailable && patch.injuryNote === undefined
+        ? { injuryNote: null }
+        : {}),
+    };
+  }
+
+  return patch;
 }
 
 export class RosterService {
@@ -140,8 +221,10 @@ export class RosterService {
       parsed.data.roles ? null : parsed.data.role
     );
 
+    const normalized = normalizeAvailabilityForCreate(parsed.data);
+
     const created = await this.members.create(team.clubId, team.id, {
-      ...parsed.data,
+      ...normalized,
       role: primaryRole,
       roles: resolvedRoles,
       isClubAdmin: wantsClubAdmin,
@@ -494,7 +577,11 @@ export class RosterService {
         };
       }
 
-      const updated = await this.members.update(memberId, updatePayload);
+      const normalizedFull = normalizeAvailabilityForUpdate(
+        existing,
+        updatePayload
+      );
+      const updated = await this.members.update(memberId, normalizedFull);
       return projectTeamMemberDTO(viewer, updated);
     }
 
@@ -513,7 +600,8 @@ export class RosterService {
           primaryPosition: undefined,
           secondaryPosition: undefined,
         };
-    const updated = await this.members.update(memberId, sanitized);
+    const normalizedSelf = normalizeAvailabilityForUpdate(existing, sanitized);
+    const updated = await this.members.update(memberId, normalizedSelf);
     return projectTeamMemberDTO(viewer, updated);
   }
 

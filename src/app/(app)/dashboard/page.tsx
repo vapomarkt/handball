@@ -21,6 +21,7 @@ import { ClubAdminOverviewCard } from "@/components/dashboard/club-admin-overvie
 import { HelperDutiesHubCard } from "@/components/dashboard/helper-duties-hub-card";
 import { ManagerOrgaCard } from "@/components/dashboard/manager-orga-card";
 import {
+  ChildAvailabilityControl,
   PlayerAvailabilitySwitcher,
   PlayerStatusDeviationBanner,
 } from "@/components/dashboard/player-availability-switcher";
@@ -216,6 +217,26 @@ export default function DashboardPage() {
     if (dRes.ok) setDuties((await dRes.json()).duties ?? []);
     if (whRes?.ok) setWorkHours((await whRes.json()).summary ?? null);
   }, [activeTeam, roleProfile.shouldLoadClubWideDuties, shouldLoadWorkHours]);
+
+  const reloadEventsAndRoster = useCallback(async () => {
+    if (!activeTeam) return;
+    const base = `/api/v1/teams/${encodeURIComponent(activeTeam.teamId)}`;
+    const [eRes, mRes] = await Promise.all([
+      fetch(`${base}/events`, { cache: "no-store" }),
+      roleProfile.isStaff
+        ? fetch(`${base}/members`, { cache: "no-store" })
+        : Promise.resolve(null),
+    ]);
+    if (eRes.ok) setEvents((await eRes.json()).events ?? []);
+    if (mRes?.ok) setMembers((await mRes.json()).members ?? []);
+  }, [activeTeam, roleProfile.isStaff]);
+
+  const handleAvailabilitySaved = useCallback(async () => {
+    await refreshMe();
+    if (roleProfile.isStaff) {
+      await reloadEventsAndRoster();
+    }
+  }, [refreshMe, roleProfile.isStaff, reloadEventsAndRoster]);
 
   useEffect(() => {
     if (!activeTeam) return;
@@ -852,7 +873,10 @@ export default function DashboardPage() {
         <PlayerStatusDeviationBanner
           teamId={activeTeam.teamId}
           membership={myMembership}
-          onStatusSaved={refreshMe}
+          upcomingEvents={events}
+          isStaff={roleProfile.isStaff}
+          onStatusSaved={handleAvailabilitySaved}
+          onEventsDeclined={reloadEventsAndRoster}
         />
       )}
 
@@ -1460,11 +1484,14 @@ export default function DashboardPage() {
           teamId={activeTeam.teamId}
           membership={myMembership}
           avatarUrl={me.user.image}
-          onStatusSaved={refreshMe}
+          upcomingEvents={events}
+          isStaff={roleProfile.isStaff}
+          onStatusSaved={handleAvailabilitySaved}
+          onEventsDeclined={reloadEventsAndRoster}
         />
       )}
 
-      {/* Eltern-Übersicht verknüpfter Kinder (inkl. schnellem Team-Wechsel bei Kindern in anderen Teams) */}
+      {/* Eltern-Übersicht verknüpfter Kinder (inkl. Verletzungs-/Statusmeldung & Team-Wechsel) */}
       {me.guardianLinks.length > 0 && (
         <Card>
           <CardHeader className="pb-3">
@@ -1473,53 +1500,62 @@ export default function DashboardPage() {
               Verknüpfte Kinder-Profile
             </CardTitle>
           </CardHeader>
-          <CardContent className="space-y-2">
+          <CardContent className="space-y-3">
             {me.guardianLinks.map((link) => {
               const isOtherTeam = link.teamId !== activeTeam.teamId;
               return (
                 <div
                   key={link.id}
-                  className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/30 p-3"
+                  className="rounded-xl border border-border bg-muted/30 p-3 space-y-2.5"
                 >
-                  <Link
-                    href="/team"
-                    className="group flex items-center gap-2.5 min-w-0 flex-1"
-                  >
-                    <UserAvatar
-                      src={link.childAvatarUrl}
-                      firstName={link.childFirstName}
-                      lastName={link.childLastName}
-                      size="sm"
-                      decorative
-                    />
-                    <div className="min-w-0 flex-1">
-                      <p className="font-semibold text-sm truncate transition-colors group-hover:text-primary">
-                        {link.childFirstName} {link.childLastName}
-                      </p>
-                      <p className="text-xs text-muted-foreground truncate">
-                        {link.teamName} · {link.relationship}
-                      </p>
-                    </div>
-                  </Link>
-                  {isOtherTeam ? (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={() => setActiveTeamId(link.teamId)}
-                      className="shrink-0 text-xs"
-                    >
-                      Wechseln
-                    </Button>
-                  ) : (
+                  <div className="flex items-center justify-between gap-2">
                     <Link
-                      href="/team"
-                      aria-label={`Profil von ${link.childFirstName} ${link.childLastName} öffnen`}
-                      className="text-muted-foreground hover:text-primary p-1"
+                      href={`/team?memberId=${encodeURIComponent(link.childMemberId)}`}
+                      className="group flex items-center gap-2.5 min-w-0 flex-1"
                     >
-                      <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                      <UserAvatar
+                        src={link.childAvatarUrl}
+                        firstName={link.childFirstName}
+                        lastName={link.childLastName}
+                        size="sm"
+                        decorative
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="font-semibold text-sm truncate transition-colors group-hover:text-primary">
+                          {link.childFirstName} {link.childLastName}
+                        </p>
+                        <p className="text-xs text-muted-foreground truncate">
+                          {link.teamName} · {link.relationship}
+                        </p>
+                      </div>
                     </Link>
-                  )}
+                    {isOtherTeam ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setActiveTeamId(link.teamId)}
+                        className="shrink-0 text-xs"
+                      >
+                        Wechseln
+                      </Button>
+                    ) : (
+                      <Link
+                        href={`/team?memberId=${encodeURIComponent(link.childMemberId)}`}
+                        aria-label={`Profil von ${link.childFirstName} ${link.childLastName} öffnen`}
+                        className="text-muted-foreground hover:text-primary p-1"
+                      >
+                        <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                      </Link>
+                    )}
+                  </div>
+
+                  <ChildAvailabilityControl
+                    child={link}
+                    upcomingEvents={isOtherTeam ? [] : events}
+                    onStatusSaved={handleAvailabilitySaved}
+                    onEventsDeclined={reloadEventsAndRoster}
+                  />
                 </div>
               );
             })}

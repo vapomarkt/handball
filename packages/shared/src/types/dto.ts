@@ -3,6 +3,8 @@ import {
   normalizeMemberRoles,
   type AvailabilityStatus,
   type HandballPosition,
+  type InjuryBodyArea,
+  type InjuryTrainingCapability,
   type MemberRole,
   type ThrowingHand,
 } from "../../../../src/domain/schemas/handball";
@@ -48,13 +50,22 @@ export interface MeMembershipDTO {
   phone?: string | null;
   emergencyContact?: string | null;
   injuryNote?: string | null;
+  injuryBodyArea?: InjuryBodyArea | null;
+  injuryCapability?: InjuryTrainingCapability | null;
+  medicalSportsBan?: boolean;
+  unavailableUntil?: string | null;
   club: ClubSummaryDTO;
   team: TeamSummaryDTO;
 }
 
 export interface MeGuardianLinkDTO extends GuardianLinkDTO {
+  childAvailabilityStatus?: AvailabilityStatus;
   childEmergencyContact?: string | null;
   childInjuryNote?: string | null;
+  childInjuryBodyArea?: InjuryBodyArea | null;
+  childInjuryCapability?: InjuryTrainingCapability | null;
+  childMedicalSportsBan?: boolean;
+  childUnavailableUntil?: string | null;
   childJerseyNumber?: number | null;
   childPrimaryPosition?: HandballPosition | null;
 }

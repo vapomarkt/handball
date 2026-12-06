@@ -207,6 +207,10 @@ describe("role-dashboard domain helpers", () => {
         phone: null,
         passNumber: null,
         injuryNote: "Sprunggelenk",
+        injuryBodyArea: "ANKLE_FOOT",
+        injuryCapability: "LIMITED_REHAB",
+        medicalSportsBan: true,
+        unavailableUntil: "2026-12-10",
         emergencyContact: null,
       },
       {
@@ -232,12 +236,23 @@ describe("role-dashboard domain helpers", () => {
         phone: null,
         passNumber: null,
         injuryNote: null,
+        injuryBodyArea: null,
+        injuryCapability: null,
+        medicalSportsBan: false,
+        unavailableUntil: "2026-12-05",
         emergencyContact: "Mutter +49 170 123456",
       },
     ];
 
-    const unavailable = getUnavailableRosterPlayers(members);
+    const unavailable = getUnavailableRosterPlayers(members, new Date(BASE_NOW));
     expect(unavailable.map((p) => p.memberId)).toEqual(["m-1", "m-2"]);
+    expect(unavailable[0]).toMatchObject({
+      injuryBodyArea: "ANKLE_FOOT",
+      injuryCapability: "LIMITED_REHAB",
+      medicalSportsBan: true,
+      unavailableUntil: "2026-12-10",
+      isExpired: false,
+    });
 
     const duties = [
       makeDuty({

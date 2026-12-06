@@ -22,6 +22,7 @@ import { hasMemberRole } from "../schemas/handball";
 import {
   CreateEventSchema,
   CreateRecurringEventsSchema,
+  DeclineReasonCategory,
   EventAttendanceResponseDTO,
   EventDTO,
   EventEntity,
@@ -33,6 +34,11 @@ import {
   UpdateMatchDetailsInput,
   UpdateMatchDetailsSchema,
 } from "../schemas/event";
+import {
+  calendarIsoToUtcDate,
+  toBerlinIsoDate,
+  utcDateToCalendarIso,
+} from "./availability-helpers";
 import { expandRecurrenceDates } from "./recurrence";
 
 function projectEventTrainingSummary(
@@ -483,6 +489,96 @@ export class EventService {
     await this.calendarSyncTrigger.notifyUsersChanged(affectedUserIds);
 
     return projectEventAttendanceDTO(viewer, saved);
+  }
+
+  /**
+   * Sagt optional alle anstehenden, nicht abgesagten und noch rückmeldbaren Termine
+   * eines Mitglieds bis einschließlich `untilIso` (`YYYY-MM-DD`, Europe/Berlin) ab.
+   */
+  async declineEventsInRange(
+    viewer: ViewerContext,
+    teamId: string,
+    memberId: string,
+    params: {
+      untilIso: string;
+      category: DeclineReasonCategory;
+      reason?: string | null;
+      now?: Date;
+    }
+  ): Promise<{ declinedEventCount: number; declinedEventIds: string[] }> {
+    const untilIso = utcDateToCalendarIso(params.untilIso);
+    if (!untilIso) {
+      return { declinedEventCount: 0, declinedEventIds: [] };
+    }
+
+    const member = await this.members.findById(memberId);
+    if (!member || member.teamId !== teamId) {
+      throw DomainError.notFound("Kader-Mitglied nicht gefunden.");
+    }
+    if (!canSubmitRsvpForMember(viewer, member)) {
+      throw DomainError.forbidden(
+        "Du darfst nur für dich selbst oder deine verknüpften Kinder rückmelden."
+      );
+    }
+
+    const now = params.now ?? new Date();
+    const untilUtc = calendarIsoToUtcDate(untilIso);
+    if (!untilUtc) {
+      return { declinedEventCount: 0, declinedEventIds: [] };
+    }
+    // +48h Puffer für Zeitzonen-Offset, danach exakter Europe/Berlin-Kalendertag-Filter
+    const queryEnd = new Date(untilUtc.getTime() + 48 * 60 * 60 * 1000);
+    const events = await this.events.findByTeamId(teamId, {
+      from: now,
+      to: queryEnd,
+    });
+
+    const staff = isTeamStaff(viewer, member.teamId, member.clubId);
+    const declinedEventIds: string[] = [];
+
+    for (const ev of events) {
+      if (ev.isCancelled) continue;
+      if (ev.startAt.getTime() < now.getTime()) continue;
+      const eventDateIso = toBerlinIsoDate(ev.startAt);
+      if (!eventDateIso || eventDateIso > untilIso) continue;
+      if (
+        !staff &&
+        ev.rsvpDeadlineAt &&
+        now.getTime() > ev.rsvpDeadlineAt.getTime()
+      ) {
+        continue;
+      }
+
+      const existingAttendance = ev.attendances.find(
+        (a) => a.memberId === member.id
+      );
+      if (existingAttendance?.status === "DECLINED") {
+        continue;
+      }
+
+      await this.events.upsertAttendance({
+        eventId: ev.id,
+        memberId: member.id,
+        status: "DECLINED",
+        declineReasonCategory: params.category,
+        declineReason: params.reason ?? null,
+        respondedByUserId: viewer.userId,
+      });
+      declinedEventIds.push(ev.id);
+    }
+
+    if (declinedEventIds.length > 0) {
+      const affectedUserIds = [viewer.userId];
+      if (member.userId && member.userId !== viewer.userId) {
+        affectedUserIds.push(member.userId);
+      }
+      await this.calendarSyncTrigger.notifyUsersChanged(affectedUserIds);
+    }
+
+    return {
+      declinedEventCount: declinedEventIds.length,
+      declinedEventIds,
+    };
   }
 
   async updateMatchDetails(

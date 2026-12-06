@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   CheckCircle2,
   ChevronRight,
@@ -67,6 +68,7 @@ import type {
   NuligaRosterImportResultDTO,
   TeamMemberResponseDTO,
 } from "@/domain/schemas/member";
+import { formatMemberAvailabilityDetails } from "@/domain/services/availability-helpers";
 
 const POSITION_FILTERS: Array<"ALL" | HandballPosition> = [
   "ALL",
@@ -81,7 +83,10 @@ const POSITION_FILTERS: Array<"ALL" | HandballPosition> = [
 
 type TeamTab = "roster" | "jerseys";
 
-export default function TeamRosterPage() {
+function TeamRosterPageContent() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const memberIdFromUrl = searchParams.get("memberId");
   const { me, activeTeam, refreshMe } = useAppContext();
 
   const [activeTab, setActiveTab] = useState<TeamTab>("roster");
@@ -123,9 +128,11 @@ export default function TeamRosterPage() {
     [me]
   );
 
+  const effectiveDetailMemberId = detailMemberId ?? memberIdFromUrl;
+
   const detailMember = useMemo(
-    () => members.find((m) => m.id === detailMemberId) ?? null,
-    [members, detailMemberId]
+    () => members.find((m) => m.id === effectiveDetailMemberId) ?? null,
+    [members, effectiveDetailMemberId]
   );
 
   const fetchRosterData = useCallback(async () => {
@@ -623,11 +630,12 @@ export default function TeamRosterPage() {
                                       : "unavailable"
                                   }
                                 >
-                                  {
-                                    AVAILABILITY_STATUS_LABELS[
-                                      member.availabilityStatus
-                                    ]
-                                  }
+                                  {member.canViewSensitive
+                                    ? formatMemberAvailabilityDetails(member)
+                                        .badgeLabel
+                                    : AVAILABILITY_STATUS_LABELS[
+                                        member.availabilityStatus
+                                      ]}
                                 </Badge>
                               )}
                               {isLinkedChild && (
@@ -787,7 +795,12 @@ export default function TeamRosterPage() {
       <MemberDetailDialog
         open={detailMember !== null}
         onOpenChange={(open) => {
-          if (!open) setDetailMemberId(null);
+          if (!open) {
+            setDetailMemberId(null);
+            if (memberIdFromUrl) {
+              router.replace("/team", { scroll: false });
+            }
+          }
         }}
         member={detailMember}
         isStaff={isStaff}
@@ -867,5 +880,13 @@ export default function TeamRosterPage() {
         />
       )}
     </div>
+  );
+}
+
+export default function TeamRosterPage() {
+  return (
+    <Suspense fallback={null}>
+      <TeamRosterPageContent />
+    </Suspense>
   );
 }

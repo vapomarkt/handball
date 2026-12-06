@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Loader2, Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { GermanDateInput } from "@/components/ui/date-time-input";
 import {
   Dialog,
   DialogContent,
@@ -14,6 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PhoneInput } from "@/components/ui/phone-input";
 import { SelectNative } from "@/components/ui/select-native";
+import { Switch } from "@/components/ui/switch";
 import {
   AVAILABILITY_STATUS_LABELS,
   getCommonTeamRoles,
@@ -21,11 +23,17 @@ import {
   getPrimaryMemberRole,
   HANDBALL_POSITION_LABELS,
   hasMemberRole,
+  INJURY_BODY_AREA_LABELS,
+  INJURY_BODY_AREA_ORDER,
+  INJURY_TRAINING_CAPABILITY_LABELS,
+  INJURY_TRAINING_CAPABILITY_ORDER,
   MEMBER_ROLE_LABELS,
   MEMBER_ROLE_ORDER,
   THROWING_HAND_LABELS,
   type AvailabilityStatus,
   type HandballPosition,
+  type InjuryBodyArea,
+  type InjuryTrainingCapability,
   type MemberRole,
   type ThrowingHand,
 } from "@/domain/schemas/handball";
@@ -94,6 +102,18 @@ export function MemberFormDialog({
   const [injuryNote, setInjuryNote] = useState(
     initial?.canViewSensitive ? (initial.injuryNote ?? "") : ""
   );
+  const [injuryBodyArea, setInjuryBodyArea] = useState<string>(
+    initial?.canViewSensitive ? (initial.injuryBodyArea ?? "") : ""
+  );
+  const [injuryCapability, setInjuryCapability] = useState<string>(
+    initial?.canViewSensitive ? (initial.injuryCapability ?? "") : ""
+  );
+  const [medicalSportsBan, setMedicalSportsBan] = useState<boolean>(
+    initial?.canViewSensitive ? Boolean(initial.medicalSportsBan) : false
+  );
+  const [unavailableUntil, setUnavailableUntil] = useState<string>(
+    initial?.canViewSensitive ? (initial.unavailableUntil ?? "") : ""
+  );
   const [phone, setPhone] = useState(
     initial?.canViewSensitive ? (initial.phone ?? "") : ""
   );
@@ -145,6 +165,29 @@ export function MemberFormDialog({
 
     try {
       const primaryRole = getPrimaryMemberRole(roles);
+      const injuryDetailsPayload =
+        availabilityStatus === "INJURED"
+          ? {
+              injuryBodyArea: (injuryBodyArea || null) as InjuryBodyArea | null,
+              injuryCapability: (injuryCapability ||
+                null) as InjuryTrainingCapability | null,
+              medicalSportsBan,
+              unavailableUntil: unavailableUntil.trim() || null,
+            }
+          : availabilityStatus === "UNAVAILABLE"
+            ? {
+                injuryBodyArea: null,
+                injuryCapability: null,
+                medicalSportsBan: false,
+                unavailableUntil: unavailableUntil.trim() || null,
+              }
+            : {
+                injuryBodyArea: null,
+                injuryCapability: null,
+                medicalSportsBan: false,
+                unavailableUntil: null,
+              };
+
       const payload = isFull
         ? {
             firstName,
@@ -165,6 +208,7 @@ export function MemberFormDialog({
             passNumber: passNumber || null,
             emergencyContact: emergencyContact || null,
             injuryNote: injuryNote || null,
+            ...injuryDetailsPayload,
             phone: normalizedPhone.e164,
             email: email || null,
           }
@@ -183,6 +227,7 @@ export function MemberFormDialog({
             availabilityStatus,
             emergencyContact: emergencyContact || null,
             injuryNote: injuryNote || null,
+            ...injuryDetailsPayload,
             phone: normalizedPhone.e164,
             email: email || null,
           };
@@ -592,11 +637,99 @@ export function MemberFormDialog({
               </div>
             </div>
 
+            {availabilityStatus === "INJURED" && (
+              <div className="space-y-3 pt-1 border-t border-border/70">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="m-injury-cap">
+                      Belastbarkeit (optional)
+                    </Label>
+                    <SelectNative
+                      id="m-injury-cap"
+                      value={injuryCapability}
+                      onChange={(e) => setInjuryCapability(e.target.value)}
+                    >
+                      <option value="">Keine Angabe</option>
+                      {INJURY_TRAINING_CAPABILITY_ORDER.map((cap) => (
+                        <option key={cap} value={cap}>
+                          {INJURY_TRAINING_CAPABILITY_LABELS[cap].label}
+                        </option>
+                      ))}
+                    </SelectNative>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="m-injury-area">
+                      Bereich / Art (optional)
+                    </Label>
+                    <SelectNative
+                      id="m-injury-area"
+                      value={injuryBodyArea}
+                      onChange={(e) => setInjuryBodyArea(e.target.value)}
+                    >
+                      <option value="">Keine Angabe</option>
+                      {INJURY_BODY_AREA_ORDER.map((area) => (
+                        <option key={area} value={area}>
+                          {INJURY_BODY_AREA_LABELS[area].full}
+                        </option>
+                      ))}
+                    </SelectNative>
+                  </div>
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-2 sm:items-end">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="m-until">
+                      Voraussichtlich bis (optional)
+                    </Label>
+                    <GermanDateInput
+                      id="m-until"
+                      value={unavailableUntil}
+                      onChange={setUnavailableUntil}
+                      placeholder="TT.MM.JJJJ"
+                    />
+                  </div>
+                  <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2 min-h-10">
+                    <Label
+                      htmlFor="m-sports-ban"
+                      className="text-xs font-medium cursor-pointer"
+                    >
+                      Ärztliches Sportverbot
+                    </Label>
+                    <Switch
+                      id="m-sports-ban"
+                      checked={medicalSportsBan}
+                      onCheckedChange={setMedicalSportsBan}
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {availabilityStatus === "UNAVAILABLE" && (
+              <div className="space-y-1.5 pt-1 border-t border-border/70">
+                <Label htmlFor="m-until">Abwesend bis (optional)</Label>
+                <GermanDateInput
+                  id="m-until"
+                  value={unavailableUntil}
+                  onChange={setUnavailableUntil}
+                  placeholder="TT.MM.JJJJ"
+                />
+              </div>
+            )}
+
             <div className="space-y-1.5">
-              <Label htmlFor="m-injury">Verletzungs- / Gesundheitsnotiz</Label>
+              <Label htmlFor="m-injury">
+                {availabilityStatus === "UNAVAILABLE"
+                  ? "Abwesenheitsnotiz (optional)"
+                  : "Verletzungs- / Gesundheitsnotiz (optional)"}
+              </Label>
               <Input
                 id="m-injury"
-                placeholder="z. B. Bänderdehnung, nur für Trainer sichtbar"
+                placeholder={
+                  availabilityStatus === "UNAVAILABLE"
+                    ? "z. B. Urlaub oder Prüfungsphase"
+                    : "z. B. Bänderdehnung, nur für Trainer sichtbar"
+                }
                 value={injuryNote}
                 onChange={(e) => setInjuryNote(e.target.value)}
               />

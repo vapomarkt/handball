@@ -241,6 +241,79 @@ export const AVAILABILITY_STATUS_LABELS: Record<AvailabilityStatus, string> = {
   UNAVAILABLE: "Nicht verfügbar",
 };
 
+export const InjuryBodyAreaSchema = z.enum([
+  "KNEE",
+  "ANKLE_FOOT",
+  "SHOULDER_ARM",
+  "FINGER_HAND",
+  "MUSCLE",
+  "BACK_HIP",
+  "HEAD",
+  "ILLNESS",
+  "OTHER",
+]);
+export type InjuryBodyArea = z.infer<typeof InjuryBodyAreaSchema>;
+
+export const INJURY_BODY_AREA_ORDER: readonly InjuryBodyArea[] = [
+  "KNEE",
+  "ANKLE_FOOT",
+  "SHOULDER_ARM",
+  "FINGER_HAND",
+  "MUSCLE",
+  "BACK_HIP",
+  "HEAD",
+  "ILLNESS",
+  "OTHER",
+];
+
+export const INJURY_BODY_AREA_LABELS: Record<
+  InjuryBodyArea,
+  { full: string; short: string }
+> = {
+  KNEE: { full: "Knie", short: "Knie" },
+  ANKLE_FOOT: { full: "Sprunggelenk / Fuß", short: "Sprunggelenk" },
+  SHOULDER_ARM: { full: "Schulter / Arm", short: "Schulter/Arm" },
+  FINGER_HAND: { full: "Finger / Hand", short: "Finger/Hand" },
+  MUSCLE: { full: "Muskel (Oberschenkel/Wade)", short: "Muskel" },
+  BACK_HIP: { full: "Rücken / Hüfte", short: "Rücken/Hüfte" },
+  HEAD: { full: "Kopf / Gehirnerschütterung", short: "Kopf" },
+  ILLNESS: { full: "Krank / Infekt", short: "Krank/Infekt" },
+  OTHER: { full: "Sonstiges", short: "Sonstiges" },
+};
+
+export const InjuryTrainingCapabilitySchema = z.enum([
+  "NONE",
+  "LIMITED_REHAB",
+  "MATCH_ONLY",
+]);
+export type InjuryTrainingCapability = z.infer<
+  typeof InjuryTrainingCapabilitySchema
+>;
+
+export const INJURY_TRAINING_CAPABILITY_ORDER: readonly InjuryTrainingCapability[] =
+  ["NONE", "LIMITED_REHAB", "MATCH_ONLY"];
+
+export const INJURY_TRAINING_CAPABILITY_LABELS: Record<
+  InjuryTrainingCapability,
+  { label: string; short: string; description: string }
+> = {
+  NONE: {
+    label: "Kein Sport",
+    short: "Kein Sport",
+    description: "Komplett raus – kein Training, kein Spiel",
+  },
+  LIMITED_REHAB: {
+    label: "Eingeschränkt / Reha",
+    short: "Reha",
+    description: "z. B. kein Kontakt, nur Lauf-/Stabi-Programm",
+  },
+  MATCH_ONLY: {
+    label: "Nur Spielpause",
+    short: "Spielpause",
+    description: "Training teilweise möglich, Spieltag pausiert",
+  },
+};
+
 export const TeamGenderSchema = z.enum(["MALE", "FEMALE", "MIXED"]);
 export type TeamGender = z.infer<typeof TeamGenderSchema>;
 

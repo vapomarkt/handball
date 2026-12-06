@@ -353,8 +353,18 @@ export class ThrowOffApiClient {
 
   updateMyProfile(
     input: Partial<QuickProfileUpdateInput>
-  ): Promise<{ member: unknown; child: unknown }> {
-    return this.request<{ member: unknown; child: unknown }>(
+  ): Promise<{
+    member: unknown;
+    child: unknown;
+    declinedEventCount?: number;
+    childDeclinedEventCount?: number;
+  }> {
+    return this.request<{
+      member: unknown;
+      child: unknown;
+      declinedEventCount?: number;
+      childDeclinedEventCount?: number;
+    }>(
       "/api/v1/me/profile",
       {
         method: "PATCH",

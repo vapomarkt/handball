@@ -47,6 +47,7 @@ import {
   type JerseySetDTO,
 } from "@/domain/schemas/jersey-set";
 import type { TeamMemberResponseDTO } from "@/domain/schemas/member";
+import { getEventRestrictionWarning } from "@/domain/services/availability-helpers";
 import { BuffetSection } from "@/components/buffet/buffet-section";
 import { AddToCalendarButton } from "@/components/calendar/add-to-calendar-button";
 import { useAppContext } from "@/components/providers/app-context";
@@ -600,15 +601,22 @@ export function EventDetailDialog({
                     <div className="flex flex-wrap gap-1.5">
                       {players.map((p) => {
                         const selected = nominated.includes(p.id);
+                        const warning = getEventRestrictionWarning(
+                          p,
+                          event.startAt
+                        );
                         return (
                           <button
                             key={p.id}
                             type="button"
                             onClick={() => toggleNomination(p.id)}
+                            title={warning.message ?? undefined}
                             className={`inline-flex items-center gap-1.5 rounded-lg border pl-1.5 pr-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
                               selected
                                 ? "border-primary bg-primary text-primary-foreground"
-                                : "border-border bg-card text-foreground hover:bg-muted"
+                                : warning.severity === "ban"
+                                  ? "border-rose-300 bg-rose-50/60 text-foreground hover:bg-rose-50 dark:border-rose-900 dark:bg-rose-950/30"
+                                  : "border-border bg-card text-foreground hover:bg-muted"
                             }`}
                           >
                             <UserAvatar
@@ -623,10 +631,59 @@ export function EventDetailDialog({
                               {p.jerseyNumber ? `#${p.jerseyNumber} ` : ""}
                               {p.firstName} {p.lastName}
                             </span>
+                            {warning.restricted && (
+                              <span
+                                aria-label={warning.shortTag ?? "Eingeschränkt"}
+                                className={`h-2 w-2 rounded-full shrink-0 ${
+                                  selected
+                                    ? "bg-white/90"
+                                    : warning.severity === "unavailable"
+                                      ? "bg-amber-500"
+                                      : "bg-rose-500"
+                                }`}
+                              />
+                            )}
                           </button>
                         );
                       })}
                     </div>
+                    {(() => {
+                      const nominatedWarnings = players
+                        .filter((p) => nominated.includes(p.id))
+                        .map((p) => ({
+                          id: p.id,
+                          warning: getEventRestrictionWarning(p, event.startAt),
+                        }))
+                        .filter((item) => item.warning.restricted);
+                      if (nominatedWarnings.length === 0) return null;
+                      const hasMedicalBan = nominatedWarnings.some(
+                        (item) => item.warning.severity === "ban"
+                      );
+                      return (
+                        <div
+                          role="status"
+                          className={`rounded-lg border px-3 py-2 text-xs space-y-1 ${
+                            hasMedicalBan
+                              ? "border-rose-300 bg-rose-50/80 text-rose-950 dark:border-rose-900/70 dark:bg-rose-950/40 dark:text-rose-100"
+                              : "border-amber-300 bg-amber-50/80 text-amber-950 dark:border-amber-800/70 dark:bg-amber-950/35 dark:text-amber-100"
+                          }`}
+                        >
+                          <p className="flex items-center gap-1.5 font-semibold">
+                            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                            <span>
+                              {hasMedicalBan
+                                ? "Achtung: Ärztliches Sportverbot im gewählten Kader"
+                                : "Hinweis zu nominierten Spielern"}
+                            </span>
+                          </p>
+                          <ul className="space-y-0.5 pl-5 list-disc">
+                            {nominatedWarnings.map((item) => (
+                              <li key={item.id}>{item.warning.message}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      );
+                    })()}
                   </div>
 
                   {/* Optional aufgeklappte Ergebniserfassung für Sondersituationen vor Anwurf */}

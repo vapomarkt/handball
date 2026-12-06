@@ -21,6 +21,7 @@ import {
   isPasskeySupported,
 } from "@/components/auth/passkey-setup-card";
 import { CalendarSyncDialog } from "@/components/calendar/calendar-sync-dialog";
+import { ChildAvailabilityControl } from "@/components/dashboard/player-availability-switcher";
 import { QuickProfileForm } from "@/components/onboarding/quick-profile-form";
 import { AvatarUploadSection } from "@/components/profile/avatar-upload-section";
 import { useAppContext } from "@/components/providers/app-context";
@@ -458,6 +459,15 @@ export default function ProfilePage() {
                     </div>
                   </div>
                 </div>
+                <ChildAvailabilityControl
+                  child={child}
+                  onStatusSaved={async () => {
+                    setProfileNotice(
+                      `Status für ${child.childFirstName} wurde aktualisiert.`
+                    );
+                    await refreshMe();
+                  }}
+                />
                 <div className="flex flex-col sm:flex-row gap-2">
                   <Input
                     aria-label={`Notfallkontakt für ${child.childFirstName}`}

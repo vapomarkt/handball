@@ -28,6 +28,7 @@ import {
   TeamMemberEntity,
   UpdateTeamMemberInput,
 } from "@/domain/schemas/member";
+import { calendarIsoToUtcDate } from "@/domain/services/availability-helpers";
 import { prisma } from "../db/prisma";
 
 const CLUB_BASE_SELECT = {
@@ -479,6 +480,10 @@ export class PrismaMemberRepository implements MemberRepository {
         isMinor: input.isMinor ?? false,
         passNumber: input.passNumber ?? null,
         injuryNote: input.injuryNote ?? null,
+        injuryBodyArea: input.injuryBodyArea ?? null,
+        injuryCapability: input.injuryCapability ?? null,
+        medicalSportsBan: input.medicalSportsBan ?? false,
+        unavailableUntil: calendarIsoToUtcDate(input.unavailableUntil),
         emergencyContact: input.emergencyContact ?? null,
         email: input.email ?? null,
         phone: input.phone ?? null,
@@ -492,9 +497,15 @@ export class PrismaMemberRepository implements MemberRepository {
     memberId: string,
     input: UpdateTeamMemberInput
   ): Promise<TeamMemberEntity> {
+    const { unavailableUntil, ...rest } = input;
     const row = await prisma.teamMember.update({
       where: { id: memberId },
-      data: input,
+      data: {
+        ...rest,
+        ...(unavailableUntil !== undefined
+          ? { unavailableUntil: calendarIsoToUtcDate(unavailableUntil) }
+          : {}),
+      },
       include: MEMBER_USER_INCLUDE,
     });
     return mapMember(row);

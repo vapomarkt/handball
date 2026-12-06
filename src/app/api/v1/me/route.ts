@@ -7,6 +7,7 @@ import {
   DEFAULT_ONBOARDING_STATE,
   UserOnboardingStateDTO,
 } from "@/domain/schemas/onboarding-state";
+import { utcDateToCalendarIso } from "@/domain/services/availability-helpers";
 import { requireViewerContext } from "@/infrastructure/auth/session";
 import { prisma } from "@/infrastructure/db/prisma";
 import { handleApiError, jsonOk } from "@/infrastructure/http/api-handler";
@@ -149,8 +150,13 @@ export async function GET(request: Request) {
             },
             select: {
               id: true,
+              availabilityStatus: true,
               emergencyContact: true,
               injuryNote: true,
+              injuryBodyArea: true,
+              injuryCapability: true,
+              medicalSportsBan: true,
+              unavailableUntil: true,
               jerseyNumber: true,
               primaryPosition: true,
             },
@@ -202,6 +208,10 @@ export async function GET(request: Request) {
           phone: m.phone,
           emergencyContact: m.emergencyContact,
           injuryNote: m.injuryNote,
+          injuryBodyArea: m.injuryBodyArea,
+          injuryCapability: m.injuryCapability,
+          medicalSportsBan: m.medicalSportsBan,
+          unavailableUntil: utcDateToCalendarIso(m.unavailableUntil),
           club: m.club,
           team: {
             id: m.team.id,
@@ -234,8 +244,13 @@ export async function GET(request: Request) {
         const detail = childDetailById.get(g.childMemberId);
         return {
           ...g,
+          childAvailabilityStatus: detail?.availabilityStatus ?? "FIT",
           childEmergencyContact: detail?.emergencyContact ?? null,
           childInjuryNote: detail?.injuryNote ?? null,
+          childInjuryBodyArea: detail?.injuryBodyArea ?? null,
+          childInjuryCapability: detail?.injuryCapability ?? null,
+          childMedicalSportsBan: detail?.medicalSportsBan ?? false,
+          childUnavailableUntil: utcDateToCalendarIso(detail?.unavailableUntil),
           childJerseyNumber: detail?.jerseyNumber ?? null,
           childPrimaryPosition: detail?.primaryPosition ?? null,
         };

@@ -15,10 +15,13 @@ import {
   hasMemberRole,
   isStaffMember,
   isTreasurerMember,
+  type InjuryBodyArea,
+  type InjuryTrainingCapability,
   type RoleBearingMember,
 } from "../schemas/handball";
 import type { LeagueSyncChangeLogDTO } from "../schemas/league";
 import type { TeamMemberResponseDTO } from "../schemas/member";
+import { isUnavailableUntilExpired } from "./availability-helpers";
 
 const PAST_DUTY_CUTOFF_MS = 4 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -157,13 +160,21 @@ export interface UnavailablePlayerItem {
   avatarUrl?: string | null;
   jerseyNumber: number | null;
   status: "INJURED" | "UNAVAILABLE";
+  injuryBodyArea: InjuryBodyArea | null;
+  injuryCapability: InjuryTrainingCapability | null;
+  medicalSportsBan: boolean;
+  unavailableUntil: string | null;
+  injuryNote: string | null;
+  isExpired: boolean;
 }
 
 /**
  * Liefert aktuell verletzte oder abwesende Spieler für das Trainer-Ausfall-Radar.
+ * Sensible Details werden ausschließlich übernommen, wenn `canViewSensitive === true`.
  */
 export function getUnavailableRosterPlayers(
-  members: readonly TeamMemberResponseDTO[]
+  members: readonly TeamMemberResponseDTO[],
+  now: Date = new Date()
 ): UnavailablePlayerItem[] {
   return members
     .filter(
@@ -172,14 +183,27 @@ export function getUnavailableRosterPlayers(
         (m.availabilityStatus === "INJURED" ||
           m.availabilityStatus === "UNAVAILABLE")
     )
-    .map((m) => ({
-      memberId: m.id,
-      name: `${m.firstName} ${m.lastName}`.trim(),
-      avatarUrl: m.avatarUrl ?? null,
-      jerseyNumber: m.jerseyNumber,
-      status: m.availabilityStatus as "INJURED" | "UNAVAILABLE",
-    }))
+    .map((m) => {
+      const sensitive = m.canViewSensitive ? m : null;
+      const unavailableUntil = sensitive?.unavailableUntil ?? null;
+      return {
+        memberId: m.id,
+        name: `${m.firstName} ${m.lastName}`.trim(),
+        avatarUrl: m.avatarUrl ?? null,
+        jerseyNumber: m.jerseyNumber,
+        status: m.availabilityStatus as "INJURED" | "UNAVAILABLE",
+        injuryBodyArea: sensitive?.injuryBodyArea ?? null,
+        injuryCapability: sensitive?.injuryCapability ?? null,
+        medicalSportsBan: sensitive?.medicalSportsBan ?? false,
+        unavailableUntil,
+        injuryNote: sensitive?.injuryNote ?? null,
+        isExpired: isUnavailableUntilExpired(unavailableUntil, now),
+      };
+    })
     .sort((a, b) => {
+      if (a.medicalSportsBan !== b.medicalSportsBan) {
+        return a.medicalSportsBan ? -1 : 1;
+      }
       if (a.status !== b.status) return a.status === "INJURED" ? -1 : 1;
       return a.name.localeCompare(b.name, "de");
     });

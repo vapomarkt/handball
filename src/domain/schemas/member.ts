@@ -1,9 +1,14 @@
 import { z } from "zod";
+import { parseGermanDateToIso } from "../date-time";
 import {
   AvailabilityStatus,
   AvailabilityStatusSchema,
   HandballPosition,
   HandballPositionSchema,
+  InjuryBodyArea,
+  InjuryBodyAreaSchema,
+  InjuryTrainingCapability,
+  InjuryTrainingCapabilitySchema,
   MemberRole,
   MemberRoleSchema,
   ThrowingHand,
@@ -19,6 +24,32 @@ const optionalTrimmedString = (max: number) =>
     .nullable()
     .transform((v) => (v === "" ? null : v))
     .optional();
+
+/**
+ * Validiert ein optionales Kalenderdatum (`YYYY-MM-DD`, `TT.MM.JJJJ` oder ISO-Timestamp)
+ * und normalisiert es zeitzonenstabil auf `YYYY-MM-DD` (oder `null`).
+ */
+export const optionalCalendarDateSchema = z
+  .string()
+  .trim()
+  .nullable()
+  .transform((value, ctx): string | null => {
+    if (value === null || value === "") return null;
+    const candidate =
+      value.length >= 10 && /^\d{4}-\d{2}-\d{2}T/.test(value)
+        ? value.slice(0, 10)
+        : value;
+    const iso = parseGermanDateToIso(candidate);
+    if (!iso) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Bitte ein gültiges Datum im Format TT.MM.JJJJ eingeben.",
+      });
+      return z.NEVER;
+    }
+    return iso;
+  })
+  .optional();
 
 export const CreateTeamMemberSchema = z.object({
   firstName: z.string().trim().min(1, "Vorname erforderlich.").max(60),
@@ -40,6 +71,10 @@ export const CreateTeamMemberSchema = z.object({
   // DSGVO-geschützte sensible Felder
   passNumber: optionalTrimmedString(40),
   injuryNote: optionalTrimmedString(500),
+  injuryBodyArea: InjuryBodyAreaSchema.nullable().optional(),
+  injuryCapability: InjuryTrainingCapabilitySchema.nullable().optional(),
+  medicalSportsBan: z.boolean().optional(),
+  unavailableUntil: optionalCalendarDateSchema,
   emergencyContact: optionalTrimmedString(200),
   email: z
     .string()
@@ -71,6 +106,10 @@ export const UpdateTeamMemberSchema = z.object({
   isMinor: z.boolean().optional(),
   passNumber: optionalTrimmedString(40),
   injuryNote: optionalTrimmedString(500),
+  injuryBodyArea: InjuryBodyAreaSchema.nullable().optional(),
+  injuryCapability: InjuryTrainingCapabilitySchema.nullable().optional(),
+  medicalSportsBan: z.boolean().optional(),
+  unavailableUntil: optionalCalendarDateSchema,
   emergencyContact: optionalTrimmedString(200),
   email: z
     .string()
@@ -95,6 +134,10 @@ export const SelfUpdateMemberSchema = z.object({
   throwingHand: ThrowingHandSchema.optional().nullable(),
   availabilityStatus: AvailabilityStatusSchema.optional(),
   injuryNote: optionalTrimmedString(500),
+  injuryBodyArea: InjuryBodyAreaSchema.nullable().optional(),
+  injuryCapability: InjuryTrainingCapabilitySchema.nullable().optional(),
+  medicalSportsBan: z.boolean().optional(),
+  unavailableUntil: optionalCalendarDateSchema,
   emergencyContact: optionalTrimmedString(200),
   phone: optionalPhoneSchema,
   email: z
@@ -132,6 +175,10 @@ export interface TeamMemberEntity {
   isMinor: boolean;
   passNumber: string | null;
   injuryNote: string | null;
+  injuryBodyArea?: InjuryBodyArea | null;
+  injuryCapability?: InjuryTrainingCapability | null;
+  medicalSportsBan?: boolean;
+  unavailableUntil?: Date | string | null;
   emergencyContact: string | null;
   createdAt: Date;
   updatedAt: Date;
@@ -139,7 +186,7 @@ export interface TeamMemberEntity {
 
 /**
  * DSGVO-sicheres sportliches Basisprofil für Mitspieler (PLAYER), Kassenwarte (TREASURER) & Helfer (HELPER).
- * Enthält KEINE sensiblen Felder (kein emergencyContact, passNumber, injuryNote, phone, email).
+ * Enthält KEINE sensiblen Felder (kein emergencyContact, passNumber, injuryNote, Verletzungsdetails, phone, email).
  */
 export interface TeamMemberPublicDTO {
   id: string;
@@ -163,7 +210,7 @@ export interface TeamMemberPublicDTO {
 }
 
 /**
- * Erweitertes Profil für berechtigte Betrachter (CLUB_ADMIN, COACH, ASSISTANT_COACH,
+ * Erweitertes Profil für berechtigte Betrachter (CLUB_ADMIN, COACH, ASSISTANT_COACH, TEAM_MANAGER,
  * betroffener User selbst, oder verknüpfter PARENT-Account).
  */
 export interface TeamMemberSensitiveDTO
@@ -172,6 +219,11 @@ export interface TeamMemberSensitiveDTO
   userId: string | null;
   passNumber: string | null;
   injuryNote: string | null;
+  injuryBodyArea: InjuryBodyArea | null;
+  injuryCapability: InjuryTrainingCapability | null;
+  medicalSportsBan: boolean;
+  /** Normalisiertes Kalenderdatum `YYYY-MM-DD` (inklusive) oder `null`. */
+  unavailableUntil: string | null;
   emergencyContact: string | null;
   email: string | null;
   phone: string | null;

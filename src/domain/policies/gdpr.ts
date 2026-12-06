@@ -9,11 +9,12 @@ import {
   TeamMemberResponseDTO,
   TeamMemberSensitiveDTO,
 } from "../schemas/member";
+import { utcDateToCalendarIso } from "../services/availability-helpers";
 import { isClubAdmin, isTeamStaff, ViewerContext } from "./rbac";
 
 /**
  * Verbindliche DSGVO-Feldsichtbarkeits-Regel (API-Layer):
- * Sensible Felder (emergencyContact, passNumber, injuryNote, private Kontaktdaten)
+ * Sensible Felder (emergencyContact, passNumber, injuryNote, Verletzungs-/Ausfalldetails, private Kontaktdaten)
  * dürfen NUR an CLUB_ADMIN, COACH, ASSISTANT_COACH, TEAM_MANAGER des jeweiligen Teams,
  * den betroffenen User selbst oder verknüpfte PARENT-Accounts ausgeliefert werden.
  */
@@ -82,6 +83,10 @@ export function projectTeamMemberDTO(
     userId: member.userId,
     passNumber: member.passNumber,
     injuryNote: member.injuryNote,
+    injuryBodyArea: member.injuryBodyArea ?? null,
+    injuryCapability: member.injuryCapability ?? null,
+    medicalSportsBan: member.medicalSportsBan ?? false,
+    unavailableUntil: utcDateToCalendarIso(member.unavailableUntil),
     emergencyContact: member.emergencyContact,
     email: member.email,
     phone: member.phone,

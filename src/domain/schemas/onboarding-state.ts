@@ -1,5 +1,11 @@
 import { z } from "zod";
-import { MemberRole, MemberRoleSchema } from "./handball";
+import {
+  InjuryBodyAreaSchema,
+  InjuryTrainingCapabilitySchema,
+  MemberRole,
+  MemberRoleSchema,
+} from "./handball";
+import { optionalCalendarDateSchema } from "./member";
 import { optionalPhoneSchema } from "./phone";
 
 export interface UserOnboardingStateDTO {
@@ -69,8 +75,15 @@ export const QuickProfileUpdateSchema = z.object({
     .nullable()
     .transform((v) => (v === "" ? null : v))
     .optional(),
+  injuryBodyArea: InjuryBodyAreaSchema.nullable().optional(),
+  injuryCapability: InjuryTrainingCapabilitySchema.nullable().optional(),
+  medicalSportsBan: z.boolean().optional(),
+  unavailableUntil: optionalCalendarDateSchema,
+  /** Optional: anstehende Termine bis `unavailableUntil` direkt mit absagen */
+  declineUpcomingEvents: z.boolean().optional(),
   /** Optionales Update für ein verknüpftes Kind (bei Eltern-Profilen) */
   childMemberId: z.string().min(1).optional(),
+  childAvailabilityStatus: z.enum(["FIT", "INJURED", "UNAVAILABLE"]).optional(),
   childEmergencyContact: z
     .string()
     .trim()
@@ -85,6 +98,12 @@ export const QuickProfileUpdateSchema = z.object({
     .nullable()
     .transform((v) => (v === "" ? null : v))
     .optional(),
+  childInjuryBodyArea: InjuryBodyAreaSchema.nullable().optional(),
+  childInjuryCapability: InjuryTrainingCapabilitySchema.nullable().optional(),
+  childMedicalSportsBan: z.boolean().optional(),
+  childUnavailableUntil: optionalCalendarDateSchema,
+  /** Optional: anstehende Termine des Kindes bis `childUnavailableUntil` direkt absagen */
+  childDeclineUpcomingEvents: z.boolean().optional(),
 });
 export type QuickProfileUpdateInput = z.infer<typeof QuickProfileUpdateSchema>;
 

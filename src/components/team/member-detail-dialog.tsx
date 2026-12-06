@@ -19,16 +19,20 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { UserAvatar } from "@/components/ui/user-avatar";
+import { formatGermanCalendarDate } from "@/domain/date-time";
 import {
   AVAILABILITY_STATUS_LABELS,
   formatMemberRoles,
   getEffectiveRoles,
   HANDBALL_POSITION_LABELS,
+  INJURY_BODY_AREA_LABELS,
+  INJURY_TRAINING_CAPABILITY_LABELS,
   THROWING_HAND_LABELS,
   type InviteType,
 } from "@/domain/schemas/handball";
 import type { TeamMemberResponseDTO } from "@/domain/schemas/member";
 import { formatPhoneNumber, toTelHref } from "@/domain/schemas/phone";
+import { isUnavailableUntilExpired } from "@/domain/services/availability-helpers";
 
 interface MemberDetailDialogProps {
   open: boolean;
@@ -59,14 +63,27 @@ export function MemberDetailDialog({
 
   const sensitiveMember = member.canViewSensitive ? member : null;
 
+  const hasInjuryOrAbsenceDetails = Boolean(
+    sensitiveMember &&
+      (sensitiveMember.injuryNote ||
+        sensitiveMember.injuryBodyArea ||
+        sensitiveMember.injuryCapability ||
+        sensitiveMember.medicalSportsBan ||
+        sensitiveMember.unavailableUntil)
+  );
+
   const hasSensitiveData = Boolean(
     sensitiveMember &&
       (sensitiveMember.passNumber ||
         sensitiveMember.emergencyContact ||
-        sensitiveMember.injuryNote ||
+        hasInjuryOrAbsenceDetails ||
         sensitiveMember.phone ||
         sensitiveMember.email)
   );
+
+  const unavailableExpired = sensitiveMember
+    ? isUnavailableUntilExpired(sensitiveMember.unavailableUntil)
+    : false;
 
   const formattedPhone = sensitiveMember?.phone
     ? formatPhoneNumber(sensitiveMember.phone)
@@ -153,7 +170,7 @@ export function MemberDetailDialog({
           {/* DSGVO-geschützte Profildaten */}
           {sensitiveMember && hasSensitiveData && (
             <div
-              className="rounded-xl border border-border bg-muted/40 p-3.5 text-xs space-y-2"
+              className="rounded-xl border border-border bg-muted/40 p-3.5 text-xs space-y-2.5"
               data-testid="sensitive-member-fields"
             >
               <div className="flex items-center gap-1.5 font-semibold text-muted-foreground">
@@ -206,11 +223,88 @@ export function MemberDetailDialog({
                 )}
               </dl>
 
-              {sensitiveMember.injuryNote && (
-                <p className="flex items-start gap-1.5 rounded-lg bg-red-50 p-2 text-red-800 dark:bg-red-950/50 dark:text-red-200">
-                  <ShieldAlert className="h-3.5 w-3.5 shrink-0 mt-0.5" />
-                  <span>{sensitiveMember.injuryNote}</span>
-                </p>
+              {hasInjuryOrAbsenceDetails && (
+                <div
+                  className={
+                    member.availabilityStatus === "UNAVAILABLE"
+                      ? "rounded-lg border border-amber-200 bg-amber-50/80 p-2.5 text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-100 space-y-1.5"
+                      : "rounded-lg border border-rose-200 bg-rose-50/80 p-2.5 text-rose-950 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-100 space-y-1.5"
+                  }
+                >
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
+                    <span className="font-semibold">
+                      {member.availabilityStatus === "UNAVAILABLE"
+                        ? "Abwesenheitsdetails"
+                        : "Verletzungs- & Belastungsdetails"}
+                    </span>
+                    {sensitiveMember.medicalSportsBan && (
+                      <Badge variant="injured">Ärztliches Sportverbot</Badge>
+                    )}
+                  </div>
+
+                  {(sensitiveMember.injuryCapability ||
+                    sensitiveMember.injuryBodyArea ||
+                    sensitiveMember.unavailableUntil) && (
+                    <dl className="grid grid-cols-1 gap-1 sm:grid-cols-2 pt-0.5">
+                      {sensitiveMember.injuryCapability && (
+                        <div>
+                          <dt className="text-[11px] opacity-75">
+                            Belastbarkeit
+                          </dt>
+                          <dd className="font-semibold">
+                            {
+                              INJURY_TRAINING_CAPABILITY_LABELS[
+                                sensitiveMember.injuryCapability
+                              ].label
+                            }
+                          </dd>
+                        </div>
+                      )}
+                      {sensitiveMember.injuryBodyArea && (
+                        <div>
+                          <dt className="text-[11px] opacity-75">
+                            Bereich / Art
+                          </dt>
+                          <dd className="font-semibold">
+                            {
+                              INJURY_BODY_AREA_LABELS[
+                                sensitiveMember.injuryBodyArea
+                              ].full
+                            }
+                          </dd>
+                        </div>
+                      )}
+                      {sensitiveMember.unavailableUntil && (
+                        <div className="sm:col-span-2">
+                          <dt className="text-[11px] opacity-75">
+                            {member.availabilityStatus === "UNAVAILABLE"
+                              ? "Abwesend bis"
+                              : sensitiveMember.medicalSportsBan
+                                ? "Sportverbot bis"
+                                : "Voraussichtlich bis"}
+                          </dt>
+                          <dd className="font-semibold">
+                            {formatGermanCalendarDate(
+                              sensitiveMember.unavailableUntil
+                            )}
+                            {unavailableExpired && (
+                              <span className="ml-1.5 text-[11px] font-medium opacity-80">
+                                (Zeitraum abgelaufen)
+                              </span>
+                            )}
+                          </dd>
+                        </div>
+                      )}
+                    </dl>
+                  )}
+
+                  {sensitiveMember.injuryNote && (
+                    <p className="pt-1 border-t border-current/15 whitespace-pre-wrap break-words">
+                      {sensitiveMember.injuryNote}
+                    </p>
+                  )}
+                </div>
               )}
             </div>
           )}

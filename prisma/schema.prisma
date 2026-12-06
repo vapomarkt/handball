@@ -43,6 +43,24 @@ enum AvailabilityStatus {
   UNAVAILABLE
 }
 
+enum InjuryBodyArea {
+  KNEE
+  ANKLE_FOOT
+  SHOULDER_ARM
+  FINGER_HAND
+  MUSCLE
+  BACK_HIP
+  HEAD
+  ILLNESS
+  OTHER
+}
+
+enum InjuryTrainingCapability {
+  NONE
+  LIMITED_REHAB
+  MATCH_ONLY
+}
+
 enum TeamGender {
   MALE
   FEMALE
@@ -514,6 +532,10 @@ model TeamMember {
   // DSGVO-geschützte sensible Felder (serverseitig über DTO-Projektion gefiltert)
   passNumber       String?
   injuryNote       String?
+  injuryBodyArea   InjuryBodyArea?
+  injuryCapability InjuryTrainingCapability?
+  medicalSportsBan Boolean                   @default(false)
+  unavailableUntil DateTime?
   emergencyContact String?
 
   createdAt DateTime @default(now())

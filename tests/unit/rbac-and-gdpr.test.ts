@@ -43,6 +43,10 @@ const sampleTeammate: TeamMemberEntity = {
   isMinor: false,
   passNumber: "DHB-2026-10407",
   injuryNote: "Bänderdehnung im Sprunggelenk",
+  injuryBodyArea: "ANKLE_FOOT",
+  injuryCapability: "LIMITED_REHAB",
+  medicalSportsBan: true,
+  unavailableUntil: new Date("2026-05-18T00:00:00.000Z"),
   emergencyContact: "Maria Keller (+49 174 5556677)",
   createdAt: new Date("2026-01-01"),
   updatedAt: new Date("2026-01-01"),
@@ -222,6 +226,10 @@ describe("DSGVO-Feldsichtbarkeit & serverseitige DTO-Projektion", () => {
     expect("emergencyContact" in dto).toBe(false);
     expect("passNumber" in dto).toBe(false);
     expect("injuryNote" in dto).toBe(false);
+    expect("injuryBodyArea" in dto).toBe(false);
+    expect("injuryCapability" in dto).toBe(false);
+    expect("medicalSportsBan" in dto).toBe(false);
+    expect("unavailableUntil" in dto).toBe(false);
     expect("phone" in dto).toBe(false);
     expect("email" in dto).toBe(false);
   });
@@ -232,6 +240,10 @@ describe("DSGVO-Feldsichtbarkeit & serverseitige DTO-Projektion", () => {
     expect("emergencyContact" in dto).toBe(false);
     expect("passNumber" in dto).toBe(false);
     expect("injuryNote" in dto).toBe(false);
+    expect("injuryBodyArea" in dto).toBe(false);
+    expect("injuryCapability" in dto).toBe(false);
+    expect("medicalSportsBan" in dto).toBe(false);
+    expect("unavailableUntil" in dto).toBe(false);
   });
 
   it("liefert für COACH, ASSISTANT_COACH, CLUB_ADMIN und den User selbst alle sensiblen Felder aus", () => {
@@ -247,6 +259,10 @@ describe("DSGVO-Feldsichtbarkeit & serverseitige DTO-Projektion", () => {
         expect(dto.passNumber).toBe("DHB-2026-10407");
         expect(dto.emergencyContact).toBe("Maria Keller (+49 174 5556677)");
         expect(dto.injuryNote).toBe("Bänderdehnung im Sprunggelenk");
+        expect(dto.injuryBodyArea).toBe("ANKLE_FOOT");
+        expect(dto.injuryCapability).toBe("LIMITED_REHAB");
+        expect(dto.medicalSportsBan).toBe(true);
+        expect(dto.unavailableUntil).toBe("2026-05-18");
       }
     }
   });
@@ -257,6 +273,8 @@ describe("DSGVO-Feldsichtbarkeit & serverseitige DTO-Projektion", () => {
     if (ownChildDto.canViewSensitive) {
       expect(ownChildDto.passNumber).toBe("DHB-JUG-4414");
       expect(ownChildDto.emergencyContact).toBe("Katrin Weber (+49 177 1234567)");
+      expect(ownChildDto.injuryBodyArea).toBe("ANKLE_FOOT");
+      expect(ownChildDto.unavailableUntil).toBe("2026-05-18");
     }
 
     const otherChildDto = projectTeamMemberDTO(parentViewer, sampleOtherChild);
@@ -264,6 +282,9 @@ describe("DSGVO-Feldsichtbarkeit & serverseitige DTO-Projektion", () => {
     expect("passNumber" in otherChildDto).toBe(false);
     expect("emergencyContact" in otherChildDto).toBe(false);
     expect("injuryNote" in otherChildDto).toBe(false);
+    expect("injuryBodyArea" in otherChildDto).toBe(false);
+    expect("medicalSportsBan" in otherChildDto).toBe(false);
+    expect("unavailableUntil" in otherChildDto).toBe(false);
   });
 
   it("versteckt fremde RSVP-Absagegründe (declineReason) vor Mitspielern (PLAYER)", () => {

@@ -68,6 +68,7 @@ export const queryKeys = {
   workHours: (teamId: string) => ["teams", teamId, "work-hours"] as const,
   leagueChangelog: (teamId: string) =>
     ["teams", teamId, "league-changelog"] as const,
+  standings: (teamId: string) => ["teams", teamId, "standings"] as const,
   duties: (clubId: string) => ["clubs", clubId, "duties"] as const,
   teamDuties: (clubId: string, teamId: string) =>
     ["clubs", clubId, "duties", teamId] as const,

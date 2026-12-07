@@ -42,6 +42,7 @@ import {
 } from "./nuliga-match-results";
 import { isAllowedNuligaUrl } from "./nuliga-opponent-players";
 import { NuligaProviderAdapter } from "./nuliga-provider-adapter";
+import type { StandingsSyncPort } from "./standings-service";
 
 export class LeagueSyncService {
   private readonly icalAdapter = new IcalLeagueProviderAdapter();
@@ -54,7 +55,8 @@ export class LeagueSyncService {
     private readonly fetchText: FetchTextFn,
     private readonly leagueDirectory?: LeagueDirectoryRepository,
     providerRegistry?: LeagueProviderRegistry,
-    private readonly calendarSyncTrigger: CalendarSyncTriggerPort = NOOP_CALENDAR_SYNC_TRIGGER
+    private readonly calendarSyncTrigger: CalendarSyncTriggerPort = NOOP_CALENDAR_SYNC_TRIGGER,
+    private readonly standingsSync?: StandingsSyncPort
   ) {
     if (providerRegistry) {
       this.providerRegistry = providerRegistry;
@@ -171,10 +173,11 @@ export class LeagueSyncService {
   }> {
     const sources = await this.leagueSync.listEnabledIcalSources();
     const errors: Array<{ sourceId: string; message: string }> = [];
+    const syncedStandingsGroupIds = new Set<string>();
 
     for (const source of sources) {
       try {
-        await this.executeSourceSync(source);
+        await this.executeSourceSync(source, undefined, syncedStandingsGroupIds);
       } catch (err) {
         const msg =
           err instanceof Error ? err.message : "Unbekannter Sync-Fehler";
@@ -402,7 +405,8 @@ export class LeagueSyncService {
 
   private async executeSourceSync(
     source: LeagueImportSourceDTO,
-    inlineIcalContent?: string
+    inlineIcalContent?: string,
+    syncedStandingsGroupIds?: Set<string>
   ): Promise<SyncRunSummaryDTO> {
     try {
       const groupTeam = await this.resolveGroupTeamForSource(source);
@@ -488,6 +492,25 @@ export class LeagueSyncService {
       };
 
       await this.leagueSync.updateSourceSyncStatus(source.id, "SUCCESS", null);
+
+      // Offizielle Staffel-Tabelle best-effort mitziehen (pro LeagueGroup dedupliziert)
+      if (
+        !inlineIcalContent &&
+        this.standingsSync &&
+        groupTeam?.group.id &&
+        (!syncedStandingsGroupIds ||
+          !syncedStandingsGroupIds.has(groupTeam.group.id))
+      ) {
+        syncedStandingsGroupIds?.add(groupTeam.group.id);
+        try {
+          await this.standingsSync.syncGroupStandings(groupTeam.group.id, {
+            bestEffort: true,
+          });
+        } catch {
+          // Best-effort: Spielplan-Sync bleibt erfolgreich, auch wenn Tabellenabruf fehlschlägt
+        }
+      }
+
       return finalSummary;
     } catch (error) {
       const message =

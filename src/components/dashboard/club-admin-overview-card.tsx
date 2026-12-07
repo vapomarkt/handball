@@ -2,11 +2,13 @@
 
 import Link from "next/link";
 import {
+  AlertTriangle,
   Building2,
   Calendar,
   ChevronRight,
   ClipboardList,
   Image as ImageIcon,
+  Trophy,
 } from "lucide-react";
 import {
   Card,
@@ -15,21 +17,39 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { formatGermanDate } from "@/domain/date-time";
+import type { ClubStandingsOverviewDTO } from "@/domain/schemas/standings";
 import type { ClubAdminSummary } from "@/domain/services/role-dashboard";
 import { cn } from "@/lib/utils";
 
 interface ClubAdminOverviewCardProps {
   clubName: string;
   summary: ClubAdminSummary;
+  clubStandings?: ClubStandingsOverviewDTO | null;
 }
 
 export function ClubAdminOverviewCard({
   clubName,
   summary,
+  clubStandings = null,
 }: ClubAdminOverviewCardProps) {
+  const standingsAttentionText = clubStandings
+    ? clubStandings.syncErrorCount > 0
+      ? `Liga-Sync bei ${clubStandings.syncErrorCount} ${
+          clubStandings.syncErrorCount === 1 ? "Mannschaft" : "Mannschaften"
+        } prüfen`
+      : clubStandings.withoutLeagueLinkCount > 0
+        ? `${clubStandings.withoutLeagueLinkCount} ${
+            clubStandings.withoutLeagueLinkCount === 1
+              ? "Mannschaft"
+              : "Mannschaften"
+          } ohne Liga-Verknüpfung`
+        : null
+    : null;
+
   const hasActionHints =
     summary.missingClubLogo ||
-    (summary.nextMatchday != null && summary.nextMatchday.openSlots > 0);
+    (summary.nextMatchday != null && summary.nextMatchday.openSlots > 0) ||
+    Boolean(standingsAttentionText);
 
   return (
     <Card>
@@ -52,7 +72,7 @@ export function ClubAdminOverviewCard({
       <CardContent className="pt-0 space-y-3">
         <div className="grid grid-cols-3 gap-2.5">
           <Link
-            href="/verwaltung"
+            href="/verwaltung?tab=teams"
             className="rounded-xl border border-border bg-muted/35 p-3 transition-colors hover:border-primary/40"
           >
             <p className="text-[11px] font-medium text-muted-foreground truncate">
@@ -62,7 +82,9 @@ export function ClubAdminOverviewCard({
               {summary.clubTeamsCount}
             </p>
             <p className="text-[11px] text-muted-foreground truncate">
-              im Verein aktiv
+              {clubStandings && clubStandings.withStandingsCount > 0
+                ? `${clubStandings.withStandingsCount} mit Tabelle`
+                : "im Verein aktiv"}
             </p>
           </Link>
 
@@ -133,6 +155,19 @@ export function ClubAdminOverviewCard({
               </Link>
             )}
 
+            {standingsAttentionText && (
+              <Link
+                href="/verwaltung?tab=teams"
+                className="group flex items-center justify-between gap-2 py-2.5 text-xs"
+              >
+                <span className="inline-flex items-center gap-2 min-w-0 font-medium text-foreground group-hover:text-primary transition-colors">
+                  <AlertTriangle className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                  <span className="truncate">{standingsAttentionText}</span>
+                </span>
+                <ChevronRight className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+              </Link>
+            )}
+
             {summary.missingClubLogo && (
               <Link
                 href="/verwaltung"
@@ -150,18 +185,33 @@ export function ClubAdminOverviewCard({
           </div>
         )}
 
-        {!hasActionHints && summary.nextMatchday && (
-          <p className="text-xs text-muted-foreground flex items-center gap-1.5">
-            <Calendar className="h-3.5 w-3.5 text-primary shrink-0" />
-            <span className="truncate">
-              Nächster Heimspieltag:{" "}
-              <strong className="font-semibold text-foreground">
-                {summary.nextMatchday.matchday.title}
-              </strong>{" "}
-              ({formatGermanDate(summary.nextMatchday.matchday.date)})
-            </span>
-          </p>
-        )}
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+          {!hasActionHints && summary.nextMatchday ? (
+            <p className="flex items-center gap-1.5 min-w-0">
+              <Calendar className="h-3.5 w-3.5 text-primary shrink-0" />
+              <span className="truncate">
+                Nächster Heimspieltag:{" "}
+                <strong className="font-semibold text-foreground">
+                  {summary.nextMatchday.matchday.title}
+                </strong>{" "}
+                ({formatGermanDate(summary.nextMatchday.matchday.date)})
+              </span>
+            </p>
+          ) : (
+            <span />
+          )}
+
+          {clubStandings && clubStandings.withStandingsCount > 0 && (
+            <Link
+              href="/verwaltung?tab=teams"
+              className="inline-flex items-center gap-1 font-semibold text-primary hover:underline shrink-0"
+            >
+              <Trophy className="h-3.5 w-3.5" />
+              <span>Tabellenstand aller Mannschaften</span>
+              <ChevronRight className="h-3.5 w-3.5" />
+            </Link>
+          )}
+        </div>
       </CardContent>
     </Card>
   );

@@ -1,9 +1,11 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import {
   AlertTriangle,
   Check,
+  Crosshair,
   ExternalLink,
   Loader2,
   Lock,
@@ -47,7 +49,9 @@ import {
   type JerseySetDTO,
 } from "@/domain/schemas/jersey-set";
 import type { TeamMemberResponseDTO } from "@/domain/schemas/member";
+import type { TeamStandingsOverviewDTO } from "@/domain/schemas/standings";
 import { getEventRestrictionWarning } from "@/domain/services/availability-helpers";
+import { findStandingRowForOpponent } from "@/domain/services/standings-service";
 import { BuffetSection } from "@/components/buffet/buffet-section";
 import { AddToCalendarButton } from "@/components/calendar/add-to-calendar-button";
 import { useAppContext } from "@/components/providers/app-context";
@@ -69,6 +73,7 @@ interface EventDetailDialogProps {
   event: EventDTO | null;
   roster: TeamMemberResponseDTO[];
   jerseySets?: JerseySetDTO[];
+  standings?: TeamStandingsOverviewDTO | null;
   isStaff: boolean;
   usesResin?: boolean;
   onUpdated: () => void;
@@ -85,6 +90,7 @@ export function EventDetailDialog({
   event,
   roster,
   jerseySets = [],
+  standings = null,
   isStaff,
   usesResin = true,
   onUpdated,
@@ -417,6 +423,81 @@ export function EventDetailDialog({
                   <MatchScoreStatusBadges matchDetails={md} />
                 </div>
               </div>
+
+              {standings &&
+                standings.availability === "AVAILABLE" &&
+                (standings.ownStanding ||
+                  findStandingRowForOpponent(standings.rows, md.opponentName)) && (() => {
+                  const ownRow = standings.ownStanding;
+                  const oppRow = findStandingRowForOpponent(
+                    standings.rows,
+                    md.opponentName
+                  );
+                  const scoutingParams = new URLSearchParams({
+                    tab: "scouting",
+                    opponentName: md.opponentName,
+                  });
+                  if (standings.group?.name) {
+                    scoutingParams.set("leagueName", standings.group.name);
+                  }
+                  if (oppRow?.externalUrl) {
+                    scoutingParams.set("externalUrl", oppRow.externalUrl);
+                  }
+                  return (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+                      <div className="space-y-0.5 min-w-0">
+                        <p className="text-foreground">
+                          <span className="font-semibold">Tabelle:</span>{" "}
+                          {ownRow && ownRow.rank !== null
+                            ? `Wir Pl. ${ownRow.rank} (${ownRow.plusPoints}:${ownRow.minusPoints})`
+                            : "Wir"}
+                          {oppRow && oppRow.rank !== null
+                            ? ` · Gegner Pl. ${oppRow.rank} (${oppRow.plusPoints}:${oppRow.minusPoints})`
+                            : ""}
+                        </p>
+                        {isStaff &&
+                          oppRow &&
+                          oppRow.avgGoalsFor !== null &&
+                          oppRow.avgGoalsAgainst !== null && (
+                            <p className="text-[11px] text-muted-foreground">
+                              Gegner-Schnitt:{" "}
+                              <span className="font-mono tabular-nums">
+                                Ø {oppRow.avgGoalsFor.toFixed(1).replace(".", ",")}
+                                :
+                                {oppRow.avgGoalsAgainst
+                                  .toFixed(1)
+                                  .replace(".", ",")}
+                              </span>{" "}
+                              Tore/Spiel
+                              {ownRow?.avgGoalsFor != null &&
+                              ownRow?.avgGoalsAgainst != null
+                                ? ` · Wir Ø ${ownRow.avgGoalsFor.toFixed(1).replace(".", ",")}:${ownRow.avgGoalsAgainst.toFixed(1).replace(".", ",")}`
+                                : ""}
+                            </p>
+                          )}
+                      </div>
+                      <div className="flex items-center gap-3 shrink-0">
+                        {isStaff && (
+                          <Link
+                            href={`/taktik?${scoutingParams.toString()}`}
+                            onClick={() => onOpenChange(false)}
+                            className="inline-flex items-center gap-1 font-semibold text-foreground hover:text-primary transition-colors"
+                          >
+                            <Crosshair className="h-3.5 w-3.5" />
+                            <span>Dossier</span>
+                          </Link>
+                        )}
+                        <Link
+                          href="/termine?tab=table"
+                          onClick={() => onOpenChange(false)}
+                          className="font-semibold text-primary hover:underline"
+                        >
+                          Tabelle →
+                        </Link>
+                      </div>
+                    </div>
+                  );
+                })()}
 
               {scoreDiscrepancy && officialScoreLabel && localScoreLabel && (
                 <div

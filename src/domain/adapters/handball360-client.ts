@@ -71,6 +71,26 @@ export interface Handball360MatchReportPayload {
   awayLineup: Handball360LineupPlayerPayload[];
 }
 
+export interface Handball360StandingRowPayload {
+  rank?: number | null;
+  rankLabel?: string | null;
+  status?: "ACTIVE" | "OUT_OF_COMPETITION" | "WITHDRAWN";
+  teamId?: string | null;
+  teamName: string;
+  teamUrl?: string | null;
+  played: number;
+  wins: number;
+  draws: number;
+  losses: number;
+  goalsFor: number;
+  goalsAgainst: number;
+  goalDiff?: number | null;
+  plusPoints: number;
+  minusPoints: number;
+  pointAdjustmentNote?: string | null;
+  zoneType?: "PROMOTION" | "PLAYOFF" | "RELEGATION" | null;
+}
+
 export interface Handball360Client {
   /** Zeigt an, ob eine offizielle API-Konfiguration (Base-URL / Credentials) aktiv ist. */
   isConfigured(): boolean;
@@ -88,4 +108,9 @@ export interface Handball360Client {
   }): Promise<Handball360MatchPayload[]>;
 
   fetchMatchReport?(matchId: string): Promise<Handball360MatchReportPayload | null>;
+
+  fetchTournamentStandings?(params: {
+    tournamentExternalId: string;
+    seasonName?: string | null;
+  }): Promise<Handball360StandingRowPayload[]>;
 }

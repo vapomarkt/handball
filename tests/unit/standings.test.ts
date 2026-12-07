@@ -1,0 +1,613 @@
+import { describe, expect, it, vi } from "vitest";
+import { LeagueProviderRegistry } from "@/domain/adapters/league-data-provider";
+import type {
+  ClubTeamStandingsRecord,
+  LeagueGroupStandingsTargetRecord,
+  StandingsRepository,
+  StoredLeagueGroupStandingRow,
+  TeamStandingsContextRecord,
+  UpsertLeagueGroupStandingRowInput,
+} from "@/domain/adapters/standings-repository";
+import type { ViewerContext } from "@/domain/policies/rbac";
+import type {
+  LeagueStandingsStatus,
+  StandingsZoneConfig,
+} from "@/domain/schemas/standings";
+import { NuligaProviderAdapter } from "@/domain/services/nuliga-provider-adapter";
+import {
+  deriveNuligaGroupStandingsUrl,
+  parseNuligaStandingsHtml,
+} from "@/domain/services/nuliga-standings-parser";
+import {
+  computeHeadToHeadHint,
+  findStandingRowForOpponent,
+  formatClubStandingsClipboardSummary,
+  StandingsService,
+} from "@/domain/services/standings-service";
+
+const SAMPLE_NULIGA_GROUP_PAGE_HTML = `
+<html>
+  <body>
+    <table class="result-set" cellspacing="0" cellpadding="0">
+      <tr>
+        <th></th>
+        <th>Rang</th>
+        <th>Mannschaft</th>
+        <th>Begegnungen</th>
+        <th>S</th>
+        <th>U</th>
+        <th>N</th>
+        <th>Tore</th>
+        <th>+/-</th>
+        <th>Punkte</th>
+      </tr>
+      <tr class="row-promotion">
+        <td></td>
+        <td>1</td>
+        <td><a href="/cgi-bin/WebObjects/nuLigaHBDE.woa/wa/teamPortrait?teamtable=101&amp;championship=HVNB+26%2F27&amp;group=450001">TV Oberdorf</a></td>
+        <td>10</td>
+        <td>9</td>
+        <td>0</td>
+        <td>1</td>
+        <td>310:250</td>
+        <td>+60</td>
+        <td>18:2</td>
+      </tr>
+      <tr>
+        <td></td>
+        <td>2</td>
+        <td><a href="/cgi-bin/WebObjects/nuLigaHBDE.woa/wa/teamPortrait?teamtable=102&amp;championship=HVNB+26%2F27&amp;group=450001">TSV Musterdorf II</a></td>
+        <td>10</td>
+        <td>7</td>
+        <td>1</td>
+        <td>2</td>
+        <td>285:260</td>
+        <td>+25</td>
+        <td>15:5</td>
+      </tr>
+      <tr>
+        <td></td>
+        <td>3</td>
+        <td><a href="/cgi-bin/WebObjects/nuLigaHBDE.woa/wa/teamPortrait?teamtable=103&amp;championship=HVNB+26%2F27&amp;group=450001">HSG Beispiel</a></td>
+        <td>10</td>
+        <td>6</td>
+        <td>0</td>
+        <td>4</td>
+        <td>270:266</td>
+        <td>+4</td>
+        <td>10:10</td>
+      </tr>
+      <tr>
+        <td></td>
+        <td>a.K.</td>
+        <td><a href="/cgi-bin/WebObjects/nuLigaHBDE.woa/wa/teamPortrait?teamtable=104&amp;championship=HVNB+26%2F27&amp;group=450001">SG Jugend-Gast (a.K.)</a></td>
+        <td>10</td>
+        <td>5</td>
+        <td>0</td>
+        <td>5</td>
+        <td>240:240</td>
+        <td>0</td>
+        <td>10:10</td>
+      </tr>
+      <tr>
+        <td></td>
+        <td></td>
+        <td>VfL Altstadt (zurückgezogen)</td>
+        <td>0</td>
+        <td>0</td>
+        <td>0</td>
+        <td>0</td>
+        <td>0:0</td>
+        <td>0</td>
+        <td>0:0</td>
+      </tr>
+    </table>
+  </body>
+</html>
+`;
+
+function createViewer(
+  role: "CLUB_ADMIN" | "COACH" | "PLAYER" | "PARENT",
+  opts?: { clubId?: string; teamId?: string }
+): ViewerContext {
+  const clubId = opts?.clubId ?? "club-1";
+  const teamId = opts?.teamId ?? "team-1";
+  return {
+    userId: `user-${role.toLowerCase()}`,
+    email: `${role.toLowerCase()}@example.com`,
+    name: role,
+    memberships: [
+      {
+        memberId: `member-${role.toLowerCase()}`,
+        clubId,
+        teamId,
+        role,
+        roles: [role],
+        isClubAdmin: role === "CLUB_ADMIN",
+      },
+    ],
+    linkedChildMemberIds: [],
+    linkedChildTeamIds: role === "PARENT" ? [teamId] : [],
+  };
+}
+
+class InMemoryStandingsRepository implements StandingsRepository {
+  group: LeagueGroupStandingsTargetRecord = {
+    id: "group-1",
+    name: "Regionsoberliga Männer",
+    seasonName: "2026/27",
+    countryCode: "DE",
+    federationCode: "HVNB",
+    ageGroup: "ADULT",
+    externalProvider: "NULIGA",
+    externalGroupId: "450001",
+    externalUrl:
+      "https://hvnb-handball.liga.nu/cgi-bin/WebObjects/nuLigaHBDE.woa/wa/groupPage?championship=HVNB+26%2F27&group=450001",
+    standingsStatus: "UNAVAILABLE",
+    standingsSyncedAt: null,
+    standingsError: null,
+    teams: [
+      {
+        id: "gt-101",
+        externalTeamId: "101",
+        name: "TV Oberdorf",
+        clubName: "TV Oberdorf",
+        externalUrl: null,
+      },
+      {
+        id: "gt-102",
+        externalTeamId: "102",
+        name: "TSV Musterdorf II",
+        clubName: "TSV Musterdorf",
+        externalUrl:
+          "https://hvnb-handball.liga.nu/cgi-bin/WebObjects/nuLigaHBDE.woa/wa/teamPortrait?teamtable=102&championship=HVNB+26%2F27&group=450001",
+      },
+      {
+        id: "gt-103",
+        externalTeamId: "103",
+        name: "HSG Beispiel",
+        clubName: "HSG Beispiel",
+        externalUrl: null,
+      },
+    ],
+  };
+
+  storedRows: StoredLeagueGroupStandingRow[] = [];
+  teamContext: TeamStandingsContextRecord;
+  clubTeams: ClubTeamStandingsRecord[] = [];
+
+  constructor() {
+    this.teamContext = {
+      teamId: "team-1",
+      clubId: "club-1",
+      teamName: "2. Herren",
+      seasonId: "season-1",
+      seasonName: "2026/27",
+      ageGroup: "ADULT",
+      leagueName: "Regionsoberliga Männer",
+      showStandings: true,
+      standingsZoneConfig: null,
+      leagueGroupTeam: {
+        id: "gt-102",
+        externalTeamId: "102",
+        name: "TSV Musterdorf II",
+        clubName: "TSV Musterdorf",
+        externalUrl:
+          "https://hvnb-handball.liga.nu/cgi-bin/WebObjects/nuLigaHBDE.woa/wa/teamPortrait?teamtable=102&championship=HVNB+26%2F27&group=450001",
+        group: {
+          id: "group-1",
+          name: "Regionsoberliga Männer",
+          seasonName: "2026/27",
+          federationCode: "HVNB",
+          externalProvider: "NULIGA",
+          externalGroupId: "450001",
+          externalUrl: this.group.externalUrl,
+          standingsStatus: "UNAVAILABLE",
+          standingsSyncedAt: null,
+          standingsError: null,
+        },
+      },
+      teamNameMatchHint: "TSV Musterdorf II",
+      primarySourceStatus: "SUCCESS",
+      primarySourceError: null,
+      rows: [],
+      matches: [],
+    };
+  }
+
+  async findGroupForStandingsSync(
+    leagueGroupId: string
+  ): Promise<LeagueGroupStandingsTargetRecord | null> {
+    return leagueGroupId === this.group.id ? this.group : null;
+  }
+
+  async replaceGroupStandings(input: {
+    leagueGroupId: string;
+    status: LeagueStandingsStatus;
+    syncedAt: Date;
+    rows: UpsertLeagueGroupStandingRowInput[];
+  }): Promise<void> {
+    this.group.standingsStatus = input.status;
+    this.group.standingsSyncedAt = input.syncedAt;
+    this.group.standingsError = null;
+    this.storedRows = input.rows.map((r, idx) => ({
+      id: `row-${idx + 1}`,
+      leagueGroupId: input.leagueGroupId,
+      leagueGroupTeamId: r.leagueGroupTeamId ?? null,
+      position: r.position,
+      rank: r.rank,
+      rankLabel: r.rankLabel ?? null,
+      status: r.status,
+      externalTeamId: r.externalTeamId ?? null,
+      teamName: r.teamName,
+      externalUrl: r.externalUrl ?? null,
+      played: r.played,
+      wins: r.wins,
+      draws: r.draws,
+      losses: r.losses,
+      goalsFor: r.goalsFor,
+      goalsAgainst: r.goalsAgainst,
+      goalDiff: r.goalDiff,
+      plusPoints: r.plusPoints,
+      minusPoints: r.minusPoints,
+      pointAdjustmentNote: r.pointAdjustmentNote ?? null,
+      zoneType: r.zoneType ?? null,
+      updatedAt: input.syncedAt,
+    }));
+
+    if (this.teamContext.leagueGroupTeam?.group.id === input.leagueGroupId) {
+      this.teamContext.leagueGroupTeam.group.standingsStatus = input.status;
+      this.teamContext.leagueGroupTeam.group.standingsSyncedAt = input.syncedAt;
+      this.teamContext.leagueGroupTeam.group.standingsError = null;
+      this.teamContext.rows = this.storedRows;
+    }
+  }
+
+  async recordGroupStandingsError(
+    leagueGroupId: string,
+    errorMessage: string
+  ): Promise<void> {
+    if (this.group.id === leagueGroupId) {
+      this.group.standingsError = errorMessage;
+    }
+    if (this.teamContext.leagueGroupTeam?.group.id === leagueGroupId) {
+      this.teamContext.leagueGroupTeam.group.standingsError = errorMessage;
+    }
+  }
+
+  async findTeamStandingsContext(
+    teamId: string
+  ): Promise<TeamStandingsContextRecord | null> {
+    return teamId === this.teamContext.teamId ? this.teamContext : null;
+  }
+
+  async updateTeamStandingsSettings(
+    teamId: string,
+    input: {
+      showStandings?: boolean;
+      standingsZoneConfig?: StandingsZoneConfig | null;
+    }
+  ): Promise<void> {
+    if (teamId !== this.teamContext.teamId) return;
+    if (input.showStandings !== undefined) {
+      this.teamContext.showStandings = input.showStandings;
+    }
+    if (input.standingsZoneConfig !== undefined) {
+      this.teamContext.standingsZoneConfig = input.standingsZoneConfig;
+    }
+  }
+
+  async listClubTeamsWithStandings(): Promise<ClubTeamStandingsRecord[]> {
+    return this.clubTeams;
+  }
+}
+
+describe("nuLiga Tabellen-Parser (nuliga-standings-parser)", () => {
+  it("parst offizielle Tabelle inkl. teamtable-IDs, Plus:Minus-Punkten, Punktabzug, a.K. und Rückzug", () => {
+    const parsed = parseNuligaStandingsHtml(SAMPLE_NULIGA_GROUP_PAGE_HTML, {
+      baseUrl:
+        "https://hvnb-handball.liga.nu/cgi-bin/WebObjects/nuLigaHBDE.woa/wa/groupPage?championship=HVNB+26%2F27&group=450001",
+    });
+
+    expect(parsed.status).toBe("AVAILABLE");
+    expect(parsed.rows).toHaveLength(5);
+
+    expect(parsed.rows[0]).toMatchObject({
+      position: 1,
+      rank: 1,
+      status: "ACTIVE",
+      externalTeamId: "101",
+      teamName: "TV Oberdorf",
+      played: 10,
+      wins: 9,
+      draws: 0,
+      losses: 1,
+      goalsFor: 310,
+      goalsAgainst: 250,
+      goalDiff: 60,
+      plusPoints: 18,
+      minusPoints: 2,
+      zoneType: "PROMOTION",
+    });
+
+    // HSG Beispiel hat 6 Siege (12 erwartet), aber offiziell 10:10 -> Punktabzug erkannt
+    expect(parsed.rows[2]).toMatchObject({
+      rank: 3,
+      teamName: "HSG Beispiel",
+      plusPoints: 10,
+      minusPoints: 10,
+      pointAdjustmentNote: "inkl. -2 Pkt. Abzug/Wertung",
+    });
+
+    // a.K.-Team ohne regulären Rang, bereinigter Name
+    expect(parsed.rows[3]).toMatchObject({
+      rank: null,
+      rankLabel: "a.K.",
+      status: "OUT_OF_COMPETITION",
+      teamName: "SG Jugend-Gast",
+      zoneType: null,
+    });
+
+    // Zurückgezogenes Team
+    expect(parsed.rows[4]).toMatchObject({
+      rank: null,
+      rankLabel: "zg.",
+      status: "WITHDRAWN",
+      teamName: "VfL Altstadt",
+    });
+  });
+
+  it("erkennt Kinderhandball-Staffeln ohne Wertungstabelle und Pokalwettbewerbe ohne Fehler", () => {
+    const youthHtml =
+      "<html><body><p>Für diese Mini-Turnier / Spielfest-Staffel wird keine Tabelle geführt.</p></body></html>";
+    const youth = parseNuligaStandingsHtml(youthHtml, {
+      groupName: "Minis Spielfest Gruppe A",
+      isYouthNoTableGroup: true,
+    });
+    expect(youth.status).toBe("NOT_APPLICABLE_YOUTH");
+    expect(youth.rows).toHaveLength(0);
+
+    const cup = parseNuligaStandingsHtml("<html><body></body></html>", {
+      groupName: "Kreispokal Männer 2026/27",
+    });
+    expect(cup.status).toBe("UNSUPPORTED_COMPETITION");
+  });
+
+  it("leitet kanonische groupPage-URL aus einer teamPortrait-URL ab", () => {
+    const derived = deriveNuligaGroupStandingsUrl(
+      "https://bhv-handball.liga.nu/cgi-bin/WebObjects/nuLigaHBDE.woa/wa/teamPortrait?teamtable=9002&championship=BHV+26%2F27&group=7001"
+    );
+    expect(derived).toBe(
+      "https://bhv-handball.liga.nu/cgi-bin/WebObjects/nuLigaHBDE.woa/wa/groupPage?championship=BHV+26%2F27&group=7001"
+    );
+    expect(deriveNuligaGroupStandingsUrl("https://evil.example.com/groupPage")).toBeNull();
+  });
+});
+
+describe("StandingsService & Experten-Anforderungen", () => {
+  it("synchronisiert Tabelle über NuligaProviderAdapter, matcht eigenes Team, nächsten Gegner, Tor-Schnitt und staleness", async () => {
+    const repo = new InMemoryStandingsRepository();
+    const fetchText = vi.fn(async () => SAMPLE_NULIGA_GROUP_PAGE_HTML);
+    const registry = new LeagueProviderRegistry();
+    registry.register(new NuligaProviderAdapter(fetchText));
+    const service = new StandingsService(repo, registry);
+
+    await service.syncGroupStandings("group-1");
+
+    const nowMs = new Date("2026-12-07T18:00:00Z").getTime();
+    repo.teamContext.matches = [
+      {
+        eventId: "ev-past",
+        startAt: new Date("2026-11-15T16:00:00Z"),
+        isCancelled: false,
+        opponentName: "HSG Beispiel",
+        isHome: true,
+        homeScoreFull: 24,
+        awayScoreFull: 27,
+        // Ergebnis wurde nach dem Tabellen-Sync lokal aktualisiert -> staleHint erwartet
+        scoreUpdatedAt: new Date(nowMs + 60_000),
+      },
+      {
+        eventId: "ev-next",
+        startAt: new Date("2026-12-12T17:00:00Z"),
+        isCancelled: false,
+        opponentName: "HSG Beispiel",
+        isHome: false,
+        homeScoreFull: null,
+        awayScoreFull: null,
+        scoreUpdatedAt: null,
+      },
+    ];
+
+    const overview = await service.getTeamStandings(
+      createViewer("PLAYER"),
+      "team-1",
+      nowMs
+    );
+
+    expect(overview.availability).toBe("AVAILABLE");
+    expect(overview.activeTeamCount).toBe(3); // ohne a.K. & zg.
+    expect(overview.ownStanding?.teamName).toBe("TSV Musterdorf II");
+    expect(overview.ownStanding?.rank).toBe(2);
+    expect(overview.ownStanding?.avgGoalsFor).toBe(28.5);
+    expect(overview.nextOpponentStanding?.teamName).toBe("HSG Beispiel");
+    expect(overview.nextOpponentStanding?.directMatches).toHaveLength(2);
+    expect(overview.hasOutOfCompetitionTeams).toBe(true);
+    expect(overview.hasWithdrawnTeams).toBe(true);
+    expect(overview.hasPointAdjustments).toBe(true);
+    expect(overview.staleHint?.hasNewerLocalResult).toBe(true);
+    expect(overview.staleHint?.latestLocalMatchScore).toBe("24:27");
+
+    // Opponent lookup & Direkter-Vergleich-Hinweis
+    const oppRow = findStandingRowForOpponent(overview.rows, "HSG Beispiel");
+    expect(oppRow?.rank).toBe(3);
+    const h2h = computeHeadToHeadHint(oppRow!.directMatches);
+    expect(h2h).toContain("24:27 verloren");
+    expect(h2h).toContain("+4 Toren");
+  });
+
+  it("blendet Tabelle für Spieler/Eltern bei showStandings=false aus, erlaubt aber Staff weiterhin Konfiguration", async () => {
+    const repo = new InMemoryStandingsRepository();
+    const registry = new LeagueProviderRegistry();
+    registry.register(
+      new NuligaProviderAdapter(async () => SAMPLE_NULIGA_GROUP_PAGE_HTML)
+    );
+    const service = new StandingsService(repo, registry);
+    await service.syncGroupStandings("group-1");
+
+    // Spieler darf Settings nicht ändern
+    await expect(
+      service.updateTeamStandingsSettings(createViewer("PLAYER"), "team-1", {
+        showStandings: false,
+      })
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+
+    // Trainer blendet Tabelle aus und setzt Zonen
+    const updated = await service.updateTeamStandingsSettings(
+      createViewer("COACH"),
+      "team-1",
+      {
+        showStandings: false,
+        zoneConfig: {
+          promotionRanks: [1],
+          relegationPlayoffRanks: [2],
+          relegationRanks: [3],
+        },
+      }
+    );
+    expect(updated.showStandings).toBe(false);
+    expect(updated.rows).toHaveLength(5);
+    expect(updated.rows[1].zoneType).toBe("PLAYOFF");
+    expect(updated.rows[3].zoneType).toBeNull(); // a.K. erhält niemals eine Zone
+
+    // Eltern sehen bei showStandings=false keine Zeilen (Kinderhandball-Schutz)
+    const parentView = await service.getTeamStandings(
+      createViewer("PARENT"),
+      "team-1"
+    );
+    expect(parentView.availability).toBe("HIDDEN_BY_TEAM");
+    expect(parentView.rows).toHaveLength(0);
+  });
+
+  it("schützt manuellen Refresh per Cooldown-Rate-Limit und RBAC", async () => {
+    const repo = new InMemoryStandingsRepository();
+    const fetchText = vi.fn(async () => SAMPLE_NULIGA_GROUP_PAGE_HTML);
+    const registry = new LeagueProviderRegistry();
+    registry.register(new NuligaProviderAdapter(fetchText));
+    const service = new StandingsService(repo, registry);
+
+    await expect(
+      service.refreshTeamStandings(createViewer("PLAYER"), "team-1")
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+
+    const t0 = new Date("2026-12-07T18:00:00Z").getTime();
+    await service.refreshTeamStandings(createViewer("COACH"), "team-1", t0);
+    expect(fetchText).toHaveBeenCalledTimes(1);
+
+    // 1 Minute später -> Cooldown greift
+    await expect(
+      service.refreshTeamStandings(
+        createViewer("COACH"),
+        "team-1",
+        t0 + 60_000
+      )
+    ).rejects.toMatchObject({ code: "VALIDATION_ERROR" });
+
+    // Nach 6 Minuten -> erlaubt
+    await service.refreshTeamStandings(
+      createViewer("COACH"),
+      "team-1",
+      t0 + 6 * 60_000
+    );
+    expect(fetchText).toHaveBeenCalledTimes(2);
+  });
+
+  it("erstellt den vereinsweiten Tabellen-Überblick für CLUB_ADMIN inkl. Klartext-Export", async () => {
+    const repo = new InMemoryStandingsRepository();
+    const registry = new LeagueProviderRegistry();
+    registry.register(
+      new NuligaProviderAdapter(async () => SAMPLE_NULIGA_GROUP_PAGE_HTML)
+    );
+    const service = new StandingsService(repo, registry);
+    await service.syncGroupStandings("group-1");
+
+    repo.clubTeams = [
+      {
+        teamId: "team-1",
+        teamName: "2. Herren",
+        seasonId: "season-1",
+        seasonName: "2026/27",
+        ageGroup: "ADULT",
+        leagueName: "Regionsoberliga Männer",
+        showStandings: true,
+        teamNameMatchHint: "TSV Musterdorf II",
+        primarySourceStatus: "SUCCESS",
+        primarySourceError: null,
+        leagueGroupTeam: {
+          id: "gt-102",
+          externalTeamId: "102",
+          name: "TSV Musterdorf II",
+          group: {
+            id: "group-1",
+            name: "Regionsoberliga Männer",
+            externalUrl: repo.group.externalUrl,
+            standingsStatus: "AVAILABLE",
+            standingsSyncedAt: new Date("2026-12-07T17:30:00Z"),
+            standingsError: null,
+            standings: repo.storedRows,
+          },
+        },
+      },
+      {
+        teamId: "team-minis",
+        teamName: "Minis",
+        seasonId: "season-1",
+        seasonName: "2026/27",
+        ageGroup: "YOUTH_F_MINI",
+        leagueName: null,
+        showStandings: true,
+        teamNameMatchHint: null,
+        primarySourceStatus: null,
+        primarySourceError: null,
+        leagueGroupTeam: null,
+      },
+      {
+        teamId: "team-unlinked",
+        teamName: "1. Damen",
+        seasonId: "season-1",
+        seasonName: "2026/27",
+        ageGroup: "ADULT",
+        leagueName: null,
+        showStandings: true,
+        teamNameMatchHint: null,
+        primarySourceStatus: null,
+        primarySourceError: null,
+        leagueGroupTeam: null,
+      },
+    ];
+
+    // Trainer ohne CLUB_ADMIN wird abgewiesen
+    await expect(
+      service.getClubStandings(createViewer("COACH"), "club-1")
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+
+    const overview = await service.getClubStandings(
+      createViewer("CLUB_ADMIN"),
+      "club-1",
+      new Date("2026-12-07T18:00:00Z").getTime()
+    );
+
+    expect(overview.withStandingsCount).toBe(1);
+    expect(overview.youthWithoutTableCount).toBe(1);
+    expect(overview.withoutLeagueLinkCount).toBe(1);
+
+    const summaryText = formatClubStandingsClipboardSummary(
+      "TSV Musterdorf",
+      overview.teams
+    );
+    expect(summaryText).toContain("Tabellenstand · TSV Musterdorf");
+    expect(summaryText).toContain(
+      "2. Herren (Regionsoberliga Männer): Platz 2/3 · 15:5 Pkt. (+25 · 10 Sp.)"
+    );
+  });
+});

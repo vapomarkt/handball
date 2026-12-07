@@ -16,6 +16,7 @@ import {
   Plus,
   RefreshCw,
   Trash2,
+  Trophy,
   Users,
   X,
 } from "lucide-react";
@@ -33,6 +34,7 @@ import { ResinBadge } from "@/components/events/resin-badge";
 import { RsvpControls } from "@/components/events/rsvp-controls";
 import { VenueFormDialog } from "@/components/events/venue-form-dialog";
 import { useAppContext } from "@/components/providers/app-context";
+import { TeamStandingsPanel } from "@/components/standings/team-standings-panel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -73,12 +75,23 @@ import {
 import type { JerseySetDTO } from "@/domain/schemas/jersey-set";
 import type { LeagueImportSourceDTO } from "@/domain/schemas/league";
 import type { TeamMemberResponseDTO } from "@/domain/schemas/member";
+import type { TeamStandingsOverviewDTO } from "@/domain/schemas/standings";
 import {
   isSourceSyncable,
   resolveLeagueSyncStatus,
 } from "@/domain/services/league-sync-status";
 
-type ActiveTab = "events" | "venues" | "stats" | "sync";
+type ActiveTab = "events" | "table" | "venues" | "stats" | "sync";
+
+function parseInitialTab(param: string | null): ActiveTab {
+  if (param === "table" || param === "standings" || param === "tabelle") {
+    return "table";
+  }
+  if (param === "venues" || param === "stats" || param === "sync") {
+    return param;
+  }
+  return "events";
+}
 
 const TYPE_FILTER_OPTIONS: ReadonlyArray<{
   value: "ALL" | EventType;
@@ -105,10 +118,21 @@ function TerminePageContent() {
   const searchParams = useSearchParams();
   const eventIdFromUrl = searchParams.get("eventId");
   const actionFromUrl = searchParams.get("action");
+  const tabFromUrl = searchParams.get("tab");
   const calendarConnectedParam = searchParams.get("calendarConnected");
   const calendarErrorParam = searchParams.get("calendarError");
 
-  const [tab, setTab] = useState<ActiveTab>("events");
+  const [tabOverride, setTabOverride] = useState<{
+    forUrl: string | null;
+    value: ActiveTab;
+  } | null>(null);
+  const tab: ActiveTab =
+    tabOverride && tabOverride.forUrl === tabFromUrl
+      ? tabOverride.value
+      : parseInitialTab(tabFromUrl);
+  function setTab(next: ActiveTab) {
+    setTabOverride({ forUrl: tabFromUrl, value: next });
+  }
   const [typeFilter, setTypeFilter] = useState<"ALL" | EventType>("ALL");
   const [showPast, setShowPast] = useState(false);
 
@@ -117,6 +141,9 @@ function TerminePageContent() {
   const [jerseySets, setJerseySets] = useState<JerseySetDTO[]>([]);
   const [leagueSources, setLeagueSources] = useState<LeagueImportSourceDTO[]>(
     []
+  );
+  const [standings, setStandings] = useState<TeamStandingsOverviewDTO | null>(
+    null
   );
   const [loadedSourcesTeamId, setLoadedSourcesTeamId] = useState<string | null>(
     null
@@ -156,8 +183,14 @@ function TerminePageContent() {
   const effectiveEventFormOpen =
     eventFormOpen || (isStaff && actionFromUrl === "new");
 
+  const showTableTab =
+    isStaff || standings?.availability === "AVAILABLE";
+
   const effectiveTab: ActiveTab =
-    !isStaff && (tab === "stats" || tab === "sync") ? "events" : tab;
+    (!isStaff && (tab === "stats" || tab === "sync")) ||
+    (!showTableTab && tab === "table")
+      ? "events"
+      : tab;
 
   const sourcesReadyForActiveTeam = Boolean(
     activeTeam && loadedSourcesTeamId === activeTeam.teamId
@@ -212,32 +245,37 @@ function TerminePageContent() {
   const loadAll = useCallback(async () => {
     if (!activeTeam) return;
     try {
-      const [evRes, venRes, rosRes, statRes, jsRes, srcRes] = await Promise.all([
-        fetch(
-          `/api/v1/teams/${encodeURIComponent(activeTeam.teamId)}/events`,
-          { cache: "no-store" }
-        ),
-        fetch(
-          `/api/v1/clubs/${encodeURIComponent(activeTeam.clubId)}/venues`,
-          { cache: "no-store" }
-        ),
-        fetch(
-          `/api/v1/teams/${encodeURIComponent(activeTeam.teamId)}/members`,
-          { cache: "no-store" }
-        ),
-        fetch(
-          `/api/v1/teams/${encodeURIComponent(activeTeam.teamId)}/attendance-stats`,
-          { cache: "no-store" }
-        ),
-        fetch(
-          `/api/v1/clubs/${encodeURIComponent(activeTeam.clubId)}/jersey-sets?teamId=${encodeURIComponent(activeTeam.teamId)}`,
-          { cache: "no-store" }
-        ),
-        fetch(
-          `/api/v1/teams/${encodeURIComponent(activeTeam.teamId)}/league-sources`,
-          { cache: "no-store" }
-        ),
-      ]);
+      const [evRes, venRes, rosRes, statRes, jsRes, srcRes, standingsRes] =
+        await Promise.all([
+          fetch(
+            `/api/v1/teams/${encodeURIComponent(activeTeam.teamId)}/events`,
+            { cache: "no-store" }
+          ),
+          fetch(
+            `/api/v1/clubs/${encodeURIComponent(activeTeam.clubId)}/venues`,
+            { cache: "no-store" }
+          ),
+          fetch(
+            `/api/v1/teams/${encodeURIComponent(activeTeam.teamId)}/members`,
+            { cache: "no-store" }
+          ),
+          fetch(
+            `/api/v1/teams/${encodeURIComponent(activeTeam.teamId)}/attendance-stats`,
+            { cache: "no-store" }
+          ),
+          fetch(
+            `/api/v1/clubs/${encodeURIComponent(activeTeam.clubId)}/jersey-sets?teamId=${encodeURIComponent(activeTeam.teamId)}`,
+            { cache: "no-store" }
+          ),
+          fetch(
+            `/api/v1/teams/${encodeURIComponent(activeTeam.teamId)}/league-sources`,
+            { cache: "no-store" }
+          ),
+          fetch(
+            `/api/v1/teams/${encodeURIComponent(activeTeam.teamId)}/standings`,
+            { cache: "no-store" }
+          ),
+        ]);
 
       if (evRes.ok) setEvents((await evRes.json()).events ?? []);
       if (venRes.ok) setVenues((await venRes.json()).venues ?? []);
@@ -247,6 +285,11 @@ function TerminePageContent() {
       if (srcRes.ok) {
         setLeagueSources((await srcRes.json()).sources ?? []);
         setLoadedSourcesTeamId(activeTeam.teamId);
+      }
+      if (standingsRes.ok) {
+        setStandings((await standingsRes.json()).standings ?? null);
+      } else {
+        setStandings(null);
       }
       setError(null);
     } catch {
@@ -444,8 +487,16 @@ function TerminePageContent() {
                     size="icon"
                     aria-label="Weitere Termin-Aktionen"
                     data-testid="termine-more-actions-btn"
+                    className="relative"
                   >
                     <MoreHorizontal className="h-4 w-4" />
+                    {syncStatusOverview.isConnected &&
+                      syncStatusOverview.health === "ERROR" && (
+                        <span
+                          aria-label="Liga-Sync prüfen"
+                          className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-amber-500 ring-2 ring-card"
+                        />
+                      )}
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
@@ -453,26 +504,35 @@ function TerminePageContent() {
                     <CalendarSync className="h-4 w-4 text-primary" />
                     <span>Kalender verbinden &amp; teilen</span>
                   </DropdownMenuItem>
+                  <DropdownMenuSeparator />
                   {syncableSources.length > 0 && effectiveTab !== "sync" && (
-                    <>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem
-                        disabled={syncingResults}
-                        onSelect={() => void handleSyncResults()}
-                      >
-                        {syncingResults ? (
-                          <Loader2 className="h-4 w-4 animate-spin" />
-                        ) : (
-                          <RefreshCw className="h-4 w-4 text-primary" />
-                        )}
-                        <span>Ergebnisse aus Liga abrufen</span>
-                      </DropdownMenuItem>
-                      <DropdownMenuItem onSelect={() => setTab("sync")}>
-                        <Calendar className="h-4 w-4 text-muted-foreground" />
-                        <span>Liga-Import &amp; Sync öffnen</span>
-                      </DropdownMenuItem>
-                    </>
+                    <DropdownMenuItem
+                      disabled={syncingResults}
+                      onSelect={() => void handleSyncResults()}
+                    >
+                      {syncingResults ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <RefreshCw className="h-4 w-4 text-primary" />
+                      )}
+                      <span>Ergebnisse &amp; Tabelle synchronisieren</span>
+                    </DropdownMenuItem>
                   )}
+                  <DropdownMenuItem onSelect={() => setTab("sync")}>
+                    <RefreshCw className="h-4 w-4 text-muted-foreground" />
+                    <span>Liga-Import &amp; Sync</span>
+                    {syncStatusOverview.isConnected && (
+                      <span
+                        aria-hidden="true"
+                        className={cn(
+                          "ml-auto h-2 w-2 rounded-full shrink-0",
+                          syncStatusOverview.health === "ERROR"
+                            ? "bg-amber-500"
+                            : "bg-emerald-500"
+                        )}
+                      />
+                    )}
+                  </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
             </>
@@ -496,9 +556,9 @@ function TerminePageContent() {
         }
       />
 
-      {/* Ruhige Segmented Tabs (rollenadaptiv: Statistik & Sync für Staff) */}
+      {/* Ruhige Segmented Tabs (max. 3 für Spieler/Eltern, max. 4 für Staff; Liga-Sync im ···-Menü) */}
       <Tabs
-        value={effectiveTab}
+        value={effectiveTab === "sync" ? "events" : effectiveTab}
         onValueChange={(v) => setTab(v as ActiveTab)}
       >
         <TabsList>
@@ -506,6 +566,12 @@ function TerminePageContent() {
             <Calendar className="h-4 w-4" />
             Termine ({events.length})
           </TabsTrigger>
+          {showTableTab && (
+            <TabsTrigger value="table" data-testid="tab-standings">
+              <Trophy className="h-4 w-4" />
+              Tabelle
+            </TabsTrigger>
+          )}
           <TabsTrigger value="venues">
             <MapPin className="h-4 w-4" />
             {activeTeam.usesResin
@@ -516,23 +582,6 @@ function TerminePageContent() {
             <TabsTrigger value="stats">
               <BarChart3 className="h-4 w-4" />
               Statistik
-            </TabsTrigger>
-          )}
-          {isStaff && (
-            <TabsTrigger value="sync">
-              <RefreshCw className="h-4 w-4" />
-              Liga-Import &amp; Sync
-              {syncStatusOverview.isConnected && (
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    "h-2 w-2 rounded-full shrink-0",
-                    syncStatusOverview.health === "ERROR"
-                      ? "bg-amber-500"
-                      : "bg-emerald-500"
-                  )}
-                />
-              )}
             </TabsTrigger>
           )}
         </TabsList>
@@ -1022,20 +1071,46 @@ function TerminePageContent() {
         </Card>
       )}
 
-      {/* TAB 4: LIGA-IMPORT & AUTO-SYNC (Staff) */}
-      {effectiveTab === "sync" && isStaff && (
-        <LeagueSyncPanel
-          key={activeTeam.teamId}
-          teamId={activeTeam.teamId}
-          teamName={activeTeam.teamName}
-          clubName={activeTeam.clubName}
-          leagueName={activeTeam.leagueName}
-          hasLeagueLink={activeTeam.hasLeagueLink}
-          initialSources={sourcesReadyForActiveTeam ? leagueSources : undefined}
-          initialSourcesReady={sourcesReadyForActiveTeam}
+      {/* TAB 2: LIGA-TABELLE */}
+      {effectiveTab === "table" && showTableTab && (
+        <TeamStandingsPanel
+          standings={standings}
+          loading={loading}
           isStaff={isStaff}
-          onImported={() => void handleSyncStateChanged()}
+          onStandingsUpdated={setStandings}
+          onOpenLeagueSync={isStaff ? () => setTab("sync") : undefined}
+          onOpenEvent={(eventId) => setSelectedEventId(eventId)}
         />
+      )}
+
+      {/* SETUP-ANSICHT: LIGA-IMPORT & AUTO-SYNC (Staff via ···-Menü oder ?tab=sync) */}
+      {effectiveTab === "sync" && isStaff && (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-border bg-muted/35 px-3.5 py-2 text-xs">
+            <span className="font-semibold text-foreground">
+              Liga-Import &amp; Sync
+            </span>
+            <button
+              type="button"
+              onClick={() => setTab("events")}
+              className="font-semibold text-primary hover:underline cursor-pointer"
+            >
+              Zurück zu Terminen
+            </button>
+          </div>
+          <LeagueSyncPanel
+            key={activeTeam.teamId}
+            teamId={activeTeam.teamId}
+            teamName={activeTeam.teamName}
+            clubName={activeTeam.clubName}
+            leagueName={activeTeam.leagueName}
+            hasLeagueLink={activeTeam.hasLeagueLink}
+            initialSources={sourcesReadyForActiveTeam ? leagueSources : undefined}
+            initialSourcesReady={sourcesReadyForActiveTeam}
+            isStaff={isStaff}
+            onImported={() => void handleSyncStateChanged()}
+          />
+        </div>
       )}
 
       {/* Bestätigungsdialoge statt window.confirm */}
@@ -1113,6 +1188,7 @@ function TerminePageContent() {
         event={selectedEvent}
         roster={roster}
         jerseySets={jerseySets}
+        standings={standings}
         isStaff={isStaff}
         usesResin={activeTeam.usesResin}
         onUpdated={loadAll}

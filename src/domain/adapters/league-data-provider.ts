@@ -5,6 +5,11 @@ import {
   normalizeProviderType,
 } from "../schemas/league";
 import { LeagueAgeGroup } from "../schemas/league-catalog";
+import type {
+  LeagueStandingEntryStatus,
+  LeagueStandingsStatus,
+  StandingZoneType,
+} from "../schemas/standings";
 import { LeagueDirectoryGroupTeamRecord } from "./league-directory-repository";
 import { NormalizedLeagueMatch } from "./league-provider";
 
@@ -17,6 +22,8 @@ export interface ProviderCapabilities {
   directScheduleSync: boolean;
   /** Kann offizielle Halbzeit- & Endstände separat nachliefern. */
   matchResults: boolean;
+  /** Kann offizielle Staffel-Tabellen abrufen. */
+  standings?: boolean;
   /** Kann Mannschaftskader / Spielbericht-Aufstellungen importieren. */
   rosterImport: boolean;
   /** Kann gegnerische Spieler & Torschützenstatistiken abrufen. */
@@ -89,6 +96,44 @@ export interface ProviderScheduleFetchResult {
   officialResults: ProviderMatchResultSnapshot[];
 }
 
+export interface ProviderStandingsContext {
+  groupId: string;
+  groupName: string;
+  seasonName: string;
+  federationCode: string;
+  ageGroup: LeagueAgeGroup;
+  externalGroupId: string | null;
+  externalUrl: string | null;
+  sampleTeamUrl?: string | null;
+}
+
+export interface ProviderStandingRowSnapshot {
+  position: number;
+  rank: number | null;
+  rankLabel?: string | null;
+  status: LeagueStandingEntryStatus;
+  externalTeamId?: string | null;
+  teamName: string;
+  externalUrl?: string | null;
+  played: number;
+  wins: number;
+  draws: number;
+  losses: number;
+  goalsFor: number;
+  goalsAgainst: number;
+  goalDiff: number;
+  plusPoints: number;
+  minusPoints: number;
+  pointAdjustmentNote?: string | null;
+  zoneType?: StandingZoneType | null;
+}
+
+export interface ProviderStandingsFetchResult {
+  status: LeagueStandingsStatus;
+  rows: ProviderStandingRowSnapshot[];
+  sourceUrl?: string | null;
+}
+
 /**
  * Einheitlicher Vertrag für externe Handball-Datenprovider
  * (nuLiga, Handball360 / handball.net, künftig weitere europäische Verbände).
@@ -112,6 +157,11 @@ export interface ExternalLeagueDataProvider {
   fetchScheduleAndResults(
     context: ProviderScheduleContext
   ): Promise<ProviderScheduleFetchResult>;
+
+  /** Optional: Ruft die offizielle Staffel-Tabelle für eine LeagueGroup ab. */
+  fetchGroupStandings?(
+    context: ProviderStandingsContext
+  ): Promise<ProviderStandingsFetchResult>;
 }
 
 /**

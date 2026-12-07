@@ -104,8 +104,14 @@ function TaktikPageContent() {
   const { me, activeTeam } = useAppContext();
   const searchParams = useSearchParams();
   const playIdFromUrl = searchParams.get("playId");
+  const tabFromUrl = searchParams.get("tab");
+  const opponentNameFromUrl = searchParams.get("opponentName");
+  const leagueNameFromUrl = searchParams.get("leagueName");
+  const externalUrlFromUrl = searchParams.get("externalUrl");
 
-  const [tab, setTab] = useState<ActiveTab>("playbook");
+  const [tab, setTab] = useState<ActiveTab>(() =>
+    tabFromUrl === "scouting" ? "scouting" : "playbook"
+  );
   const [plays, setPlays] = useState<TacticPlayDTO[]>([]);
   const [loading, setLoading] = useState(true);
   const [categoryFilter, setCategoryFilter] = useState<"ALL" | TacticCategory>(
@@ -957,6 +963,15 @@ function TaktikPageContent() {
           isStaff={isCoachingStaff}
           plays={plays}
           onOpenTacticPlay={handleJumpToPlay}
+          initialOpponentHint={
+            opponentNameFromUrl
+              ? {
+                  name: opponentNameFromUrl,
+                  leagueName: leagueNameFromUrl,
+                  externalUrl: externalUrlFromUrl,
+                }
+              : null
+          }
         />
       )}
 

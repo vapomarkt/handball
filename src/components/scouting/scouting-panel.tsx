@@ -51,7 +51,10 @@ import {
   type ShotZones,
   type ThreatLevel,
 } from "@/domain/schemas/scouting";
+import type { TeamStandingsOverviewDTO } from "@/domain/schemas/standings";
 import type { TacticPlayDTO } from "@/domain/schemas/tactic";
+import { teamNamesMatch } from "@/domain/services/nuliga-opponent-players";
+import { findStandingRowForOpponent } from "@/domain/services/standings-service";
 import { NuligaPlayerImportDialog } from "./nuliga-player-import-dialog";
 import { ShotZoneGoal } from "./shot-zone-goal";
 
@@ -60,6 +63,11 @@ interface ScoutingPanelProps {
   isStaff: boolean;
   plays: TacticPlayDTO[];
   onOpenTacticPlay: (playId: string) => void;
+  initialOpponentHint?: {
+    name: string;
+    leagueName?: string | null;
+    externalUrl?: string | null;
+  } | null;
 }
 
 const POSITIONS = Object.keys(HANDBALL_POSITION_LABELS) as HandballPosition[];
@@ -69,13 +77,18 @@ export function ScoutingPanel({
   isStaff,
   plays,
   onOpenTacticPlay,
+  initialOpponentHint = null,
 }: ScoutingPanelProps) {
   const [opponents, setOpponents] = useState<OpponentDTO[]>([]);
   const [events, setEvents] = useState<EventDTO[]>([]);
+  const [standings, setStandings] = useState<TeamStandingsOverviewDTO | null>(
+    null
+  );
   const [loading, setLoading] = useState(true);
   const [selectedOpponentId, setSelectedOpponentId] = useState<string | null>(
     null
   );
+  const [appliedHintName, setAppliedHintName] = useState<string | null>(null);
 
   // New Opponent Dialog
   const [oppDialogOpen, setOppDialogOpen] = useState(false);
@@ -117,7 +130,7 @@ export function ScoutingPanel({
 
   const loadData = useCallback(async () => {
     try {
-      const [oRes, eRes] = await Promise.all([
+      const [oRes, eRes, stRes] = await Promise.all([
         fetch(`/api/v1/teams/${encodeURIComponent(teamId)}/opponents`, {
           cache: "no-store",
         }),
@@ -125,6 +138,9 @@ export function ScoutingPanel({
           `/api/v1/teams/${encodeURIComponent(teamId)}/events?type=MATCH`,
           { cache: "no-store" }
         ),
+        fetch(`/api/v1/teams/${encodeURIComponent(teamId)}/standings`, {
+          cache: "no-store",
+        }),
       ]);
       if (oRes.ok) {
         const list: OpponentDTO[] = (await oRes.json()).opponents ?? [];
@@ -132,6 +148,9 @@ export function ScoutingPanel({
       }
       if (eRes.ok) {
         setEvents((await eRes.json()).events ?? []);
+      }
+      if (stRes.ok) {
+        setStandings((await stRes.json()).standings ?? null);
       }
     } finally {
       setLoading(false);
@@ -147,11 +166,36 @@ export function ScoutingPanel({
       fetch(`/api/v1/teams/${encodeURIComponent(teamId)}/events?type=MATCH`, {
         cache: "no-store",
       }),
+      fetch(`/api/v1/teams/${encodeURIComponent(teamId)}/standings`, {
+        cache: "no-store",
+      }),
     ])
-      .then(async ([oRes, eRes]) => {
+      .then(async ([oRes, eRes, stRes]) => {
         if (!active) return;
-        if (oRes.ok) setOpponents((await oRes.json()).opponents ?? []);
+        const loadedOpponents: OpponentDTO[] = oRes.ok
+          ? (await oRes.json()).opponents ?? []
+          : [];
+        setOpponents(loadedOpponents);
         if (eRes.ok) setEvents((await eRes.json()).events ?? []);
+        if (stRes.ok) setStandings((await stRes.json()).standings ?? null);
+
+        if (
+          initialOpponentHint?.name &&
+          appliedHintName !== initialOpponentHint.name
+        ) {
+          setAppliedHintName(initialOpponentHint.name);
+          const matched = loadedOpponents.find((o) =>
+            teamNamesMatch(o.name, initialOpponentHint.name)
+          );
+          if (matched) {
+            setSelectedOpponentId(matched.id);
+          } else if (isStaff) {
+            setOppName(initialOpponentHint.name);
+            setOppLeague(initialOpponentHint.leagueName ?? "");
+            setOppExternalUrl(initialOpponentHint.externalUrl ?? "");
+            setOppDialogOpen(true);
+          }
+        }
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -159,10 +203,15 @@ export function ScoutingPanel({
     return () => {
       active = false;
     };
-  }, [teamId]);
+  }, [teamId, initialOpponentHint, appliedHintName, isStaff]);
 
   const activeOpponent =
     opponents.find((o) => o.id === selectedOpponentId) ?? opponents[0] ?? null;
+
+  const activeOpponentStanding =
+    activeOpponent && standings?.availability === "AVAILABLE"
+      ? findStandingRowForOpponent(standings.rows, activeOpponent.name)
+      : null;
 
   function toggleChip(
     list: string[],
@@ -354,6 +403,22 @@ export function ScoutingPanel({
                   </CardTitle>
                   {activeOpponent.leagueName && (
                     <CardDescription>{activeOpponent.leagueName}</CardDescription>
+                  )}
+                  {activeOpponentStanding && (
+                    <p className="mt-1 text-xs text-muted-foreground font-mono tabular-nums">
+                      {activeOpponentStanding.rank !== null
+                        ? `Platz ${activeOpponentStanding.rank}`
+                        : activeOpponentStanding.rankLabel ?? "–"}
+                      {" · "}
+                      {activeOpponentStanding.played} Sp. ·{" "}
+                      <span className="font-bold text-foreground">
+                        {activeOpponentStanding.plusPoints}:
+                        {activeOpponentStanding.minusPoints} Pkt.
+                      </span>
+                      {activeOpponentStanding.avgGoalsFor !== null &&
+                        activeOpponentStanding.avgGoalsAgainst !== null &&
+                        ` · Ø ${activeOpponentStanding.avgGoalsFor.toFixed(1).replace(".", ",")}:${activeOpponentStanding.avgGoalsAgainst.toFixed(1).replace(".", ",")} Tore`}
+                    </p>
                   )}
                 </div>
                 <div className="flex flex-wrap gap-1.5">

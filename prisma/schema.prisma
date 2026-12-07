@@ -152,6 +152,19 @@ enum SyncChangeType {
   UPDATED
 }
 
+enum LeagueStandingsStatus {
+  AVAILABLE
+  NOT_APPLICABLE_YOUTH
+  UNSUPPORTED_COMPETITION
+  UNAVAILABLE
+}
+
+enum LeagueStandingEntryStatus {
+  ACTIVE
+  OUT_OF_COMPETITION
+  WITHDRAWN
+}
+
 // ============================================================================
 // Enums (Meilenstein 3)
 // ============================================================================
@@ -469,10 +482,12 @@ model Team {
   leagueId          String?
   league            League?          @relation(fields: [leagueId], references: [id], onDelete: SetNull)
   leagueName        String?
-  leagueGroupTeamId String?
-  leagueGroupTeam   LeagueGroupTeam? @relation(fields: [leagueGroupTeamId], references: [id], onDelete: SetNull)
-  createdAt         DateTime         @default(now())
-  updatedAt         DateTime         @updatedAt
+  leagueGroupTeamId   String?
+  leagueGroupTeam     LeagueGroupTeam? @relation(fields: [leagueGroupTeamId], references: [id], onDelete: SetNull)
+  showStandings       Boolean          @default(true)
+  standingsZoneConfig Json?
+  createdAt           DateTime         @default(now())
+  updatedAt           DateTime         @updatedAt
 
   members             TeamMember[]
   invites             TeamInvite[]
@@ -1324,16 +1339,20 @@ model LeagueGroup {
   gender           TeamGender
   name             String
   shortName        String?
-  externalProvider LeagueProviderType @default(NULIGA)
-  externalGroupId  String?
-  externalUrl      String?
-  providerMeta     Json?
-  isActive         Boolean            @default(true)
-  lastSyncedAt     DateTime?
-  createdAt        DateTime           @default(now())
-  updatedAt        DateTime           @updatedAt
+  externalProvider  LeagueProviderType    @default(NULIGA)
+  externalGroupId   String?
+  externalUrl       String?
+  providerMeta      Json?
+  isActive          Boolean               @default(true)
+  lastSyncedAt      DateTime?
+  standingsStatus   LeagueStandingsStatus @default(UNAVAILABLE)
+  standingsSyncedAt DateTime?
+  standingsError    String?
+  createdAt         DateTime              @default(now())
+  updatedAt         DateTime              @updatedAt
 
-  teams LeagueGroupTeam[]
+  teams     LeagueGroupTeam[]
+  standings LeagueGroupStanding[]
 
   @@index([countryCode, federationCode, seasonName, ageGroup, gender])
   @@index([federationCode, seasonName, ageGroup, gender])
@@ -1360,12 +1379,44 @@ model LeagueGroupTeam {
 
   linkedTeams         Team[]
   leagueImportSources LeagueImportSource[]
+  standings           LeagueGroupStanding[]
 
   @@unique([leagueGroupId, externalTeamId])
   @@index([leagueGroupId])
   @@index([clubName])
   @@index([externalClubId])
   @@map("league_group_team")
+}
+
+model LeagueGroupStanding {
+  id                  String                    @id @default(cuid())
+  leagueGroupId       String
+  leagueGroup         LeagueGroup               @relation(fields: [leagueGroupId], references: [id], onDelete: Cascade)
+  leagueGroupTeamId   String?
+  leagueGroupTeam     LeagueGroupTeam?          @relation(fields: [leagueGroupTeamId], references: [id], onDelete: SetNull)
+  position            Int
+  rank                Int?
+  rankLabel           String?
+  status              LeagueStandingEntryStatus @default(ACTIVE)
+  externalTeamId      String?
+  teamName            String
+  externalUrl         String?
+  played              Int                       @default(0)
+  wins                Int                       @default(0)
+  draws               Int                       @default(0)
+  losses              Int                       @default(0)
+  goalsFor            Int                       @default(0)
+  goalsAgainst        Int                       @default(0)
+  goalDiff            Int                       @default(0)
+  plusPoints          Int                       @default(0)
+  minusPoints         Int                       @default(0)
+  pointAdjustmentNote String?
+  zoneType            String?
+  updatedAt           DateTime                  @updatedAt
+
+  @@index([leagueGroupId, position])
+  @@index([leagueGroupTeamId])
+  @@map("league_group_standing")
 }
 
 model DirectorySyncRun {

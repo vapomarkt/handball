@@ -3,6 +3,8 @@ import {
   ProviderCapabilities,
   ProviderScheduleContext,
   ProviderScheduleFetchResult,
+  ProviderStandingsContext,
+  ProviderStandingsFetchResult,
 } from "../adapters/league-data-provider";
 import { LeagueDirectoryGroupTeamRecord } from "../adapters/league-directory-repository";
 import { FetchTextFn, NormalizedLeagueMatch } from "../adapters/league-provider";
@@ -17,6 +19,7 @@ import {
 } from "./nuliga-match-results";
 import { isAllowedNuligaUrl } from "./nuliga-opponent-players";
 import { fetchNuligaHtmlSchedule } from "./nuliga-schedule-parser";
+import { fetchNuligaGroupStandings } from "./nuliga-standings-parser";
 
 /**
  * Multi-Verbands-Adapter für nuLiga (alle deutschen Landesverbände auf *.liga.nu
@@ -35,6 +38,7 @@ export class NuligaProviderAdapter implements ExternalLeagueDataProvider {
     liveSearch: false,
     directScheduleSync: true,
     matchResults: true,
+    standings: true,
     rosterImport: true,
     opponentStats: true,
     clubLogo: true,
@@ -54,6 +58,17 @@ export class NuligaProviderAdapter implements ExternalLeagueDataProvider {
       federationCode: groupTeam.group.federationCode,
       groupUrl: groupTeam.group.externalUrl,
       teamUrl: groupTeam.externalUrl,
+    });
+  }
+
+  async fetchGroupStandings(
+    context: ProviderStandingsContext
+  ): Promise<ProviderStandingsFetchResult> {
+    return fetchNuligaGroupStandings(this.fetchText, {
+      groupUrl: context.externalUrl,
+      teamUrl: context.sampleTeamUrl ?? null,
+      groupName: context.groupName,
+      isYouthNoTableGroup: context.ageGroup === "YOUTH_F_MINI",
     });
   }
 

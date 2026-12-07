@@ -59,6 +59,11 @@ import type {
   UpdateTrainingPlanInput,
   UpdateTrainingSessionNoteInput,
 } from "../../../../src/domain/schemas/training";
+import type {
+  ClubStandingsOverviewDTO,
+  TeamStandingsOverviewDTO,
+  UpdateTeamStandingsSettingsInput,
+} from "../../../../src/domain/schemas/standings";
 import type { MePayloadDTO } from "../types/dto";
 
 export interface ThrowOffApiClientConfig {
@@ -635,6 +640,44 @@ export class ThrowOffApiClient {
 
   getSingleEventIcsUrl(teamId: string, eventId: string): string {
     return `${this.baseUrl}/api/v1/teams/${encodeURIComponent(teamId)}/events/${encodeURIComponent(eventId)}/ics`;
+  }
+
+  getTeamStandings(
+    teamId: string
+  ): Promise<{ standings: TeamStandingsOverviewDTO }> {
+    return this.request<{ standings: TeamStandingsOverviewDTO }>(
+      `/api/v1/teams/${encodeURIComponent(teamId)}/standings`
+    );
+  }
+
+  refreshTeamStandings(
+    teamId: string
+  ): Promise<{ standings: TeamStandingsOverviewDTO }> {
+    return this.request<{ standings: TeamStandingsOverviewDTO }>(
+      `/api/v1/teams/${encodeURIComponent(teamId)}/standings/refresh`,
+      { method: "POST" }
+    );
+  }
+
+  updateTeamStandingsSettings(
+    teamId: string,
+    input: UpdateTeamStandingsSettingsInput
+  ): Promise<{ standings: TeamStandingsOverviewDTO }> {
+    return this.request<{ standings: TeamStandingsOverviewDTO }>(
+      `/api/v1/teams/${encodeURIComponent(teamId)}/standings/settings`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(input),
+      }
+    );
+  }
+
+  getClubStandings(
+    clubId: string
+  ): Promise<{ overview: ClubStandingsOverviewDTO }> {
+    return this.request<{ overview: ClubStandingsOverviewDTO }>(
+      `/api/v1/clubs/${encodeURIComponent(clubId)}/standings`
+    );
   }
 }
 

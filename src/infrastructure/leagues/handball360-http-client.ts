@@ -118,4 +118,15 @@ export class Handball360HttpClient implements Handball360Client {
       return null;
     }
   }
+
+  async fetchTournamentStandings(params: {
+    tournamentExternalId: string;
+    seasonName?: string | null;
+  }) {
+    return this.requestJson<
+      import("@/domain/adapters/handball360-client").Handball360StandingRowPayload[]
+    >(`/tournaments/${encodeURIComponent(params.tournamentExternalId)}/standings`, {
+      ...(params.seasonName ? { season: params.seasonName } : {}),
+    });
+  }
 }

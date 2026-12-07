@@ -25,6 +25,7 @@ import { OnboardingService } from "@/domain/services/onboarding-service";
 import { RosterService } from "@/domain/services/roster-service";
 import { ScoutingService } from "@/domain/services/scouting-service";
 import { SeasonCatalogService } from "@/domain/services/season-catalog-service";
+import { StandingsService } from "@/domain/services/standings-service";
 import { TacticService } from "@/domain/services/tactic-service";
 import { TrainingService } from "@/domain/services/training-service";
 import { UserAvatarService } from "@/domain/services/user-avatar-service";
@@ -67,6 +68,7 @@ import {
   PrismaUserLookupRepository,
 } from "../repositories/prisma-repositories";
 import { PrismaSeasonCatalogRepository } from "../repositories/prisma-season-catalog-repository";
+import { PrismaStandingsRepository } from "../repositories/prisma-standings-repository";
 import {
   decryptSecret,
   encryptSecret,
@@ -89,6 +91,7 @@ const leagueCatalogRepo = new PrismaLeagueCatalogRepository();
 const seasonCatalogRepo = new PrismaSeasonCatalogRepository();
 const leagueDirectoryRepo = new PrismaLeagueDirectoryRepository();
 const leagueSyncRepo = new PrismaLeagueSyncRepository();
+const standingsRepo = new PrismaStandingsRepository();
 const carpoolRepo = new PrismaCarpoolRepository();
 const dutyRepo = new PrismaDutyRepository();
 const trainingRepo = new PrismaTrainingRepository();
@@ -130,13 +133,19 @@ leagueProviderRegistry.register(
   new Handball360ProviderAdapter(new Handball360HttpClient())
 );
 
+const standingsService = new StandingsService(
+  standingsRepo,
+  leagueProviderRegistry
+);
+
 const leagueSyncService = new LeagueSyncService(
   teamRepo,
   leagueSyncRepo,
   fetchUrlText,
   leagueDirectoryRepo,
   leagueProviderRegistry,
-  calendarSyncTrigger
+  calendarSyncTrigger,
+  standingsService
 );
 
 let clubServiceRef: ClubService | null = null;
@@ -152,7 +161,8 @@ const leagueDirectoryService = new LeagueDirectoryService(
     clubServiceRef
       ? clubServiceRef.tryAutoImportClubLogoInternal(clubId, hints)
       : Promise.resolve(null),
-  leagueProviderRegistry
+  leagueProviderRegistry,
+  standingsService
 );
 
 const clubService = new ClubService(
@@ -181,6 +191,7 @@ export const services = {
   leagueCatalog: new LeagueCatalogService(leagueCatalogRepo),
   seasonCatalog: new SeasonCatalogService(seasonCatalogRepo),
   leagueDirectory: leagueDirectoryService,
+  standings: standingsService,
   roster: new RosterService(
     teamRepo,
     memberRepo,

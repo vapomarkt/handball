@@ -296,6 +296,7 @@ export class Handball360ProviderAdapter implements ExternalLeagueDataProvider {
     liveSearch: true,
     directScheduleSync: true,
     matchResults: true,
+    standings: true,
     rosterImport: true,
     opponentStats: true,
     clubLogo: true,
@@ -365,5 +366,77 @@ export class Handball360ProviderAdapter implements ExternalLeagueDataProvider {
       teamExternalId,
       teamNameMatch: context.groupTeam?.name ?? context.source.teamNameMatch,
     });
+  }
+
+  async fetchGroupStandings(
+    context: import("../adapters/league-data-provider").ProviderStandingsContext
+  ): Promise<import("../adapters/league-data-provider").ProviderStandingsFetchResult> {
+    if (!this.client.isConfigured() || !this.client.fetchTournamentStandings) {
+      return {
+        status:
+          context.ageGroup === "YOUTH_F_MINI"
+            ? "NOT_APPLICABLE_YOUTH"
+            : "UNAVAILABLE",
+        rows: [],
+        sourceUrl: context.externalUrl,
+      };
+    }
+
+    if (!context.externalGroupId) {
+      return {
+        status: "UNAVAILABLE",
+        rows: [],
+        sourceUrl: context.externalUrl,
+      };
+    }
+
+    const rawRows = await this.client.fetchTournamentStandings({
+      tournamentExternalId: context.externalGroupId,
+      seasonName: context.seasonName,
+    });
+
+    if (rawRows.length === 0) {
+      return {
+        status:
+          context.ageGroup === "YOUTH_F_MINI"
+            ? "NOT_APPLICABLE_YOUTH"
+            : "UNAVAILABLE",
+        rows: [],
+        sourceUrl: context.externalUrl,
+      };
+    }
+
+    return {
+      status: "AVAILABLE",
+      sourceUrl: context.externalUrl,
+      rows: rawRows.map((row, idx) => ({
+        position: idx + 1,
+        rank: row.status === "ACTIVE" || !row.status ? (row.rank ?? idx + 1) : null,
+        rankLabel:
+          row.rankLabel ??
+          (row.status === "OUT_OF_COMPETITION"
+            ? "a.K."
+            : row.status === "WITHDRAWN"
+              ? "zg."
+              : row.rank != null
+                ? String(row.rank)
+                : null),
+        status: row.status ?? "ACTIVE",
+        externalTeamId: row.teamId ?? null,
+        teamName: row.teamName,
+        externalUrl: row.teamUrl ?? null,
+        played: row.played,
+        wins: row.wins,
+        draws: row.draws,
+        losses: row.losses,
+        goalsFor: row.goalsFor,
+        goalsAgainst: row.goalsAgainst,
+        goalDiff: row.goalDiff ?? row.goalsFor - row.goalsAgainst,
+        plusPoints: row.plusPoints,
+        minusPoints: row.minusPoints,
+        pointAdjustmentNote: row.pointAdjustmentNote ?? null,
+        zoneType: row.zoneType ?? null,
+      })),
+    };
   }
 }

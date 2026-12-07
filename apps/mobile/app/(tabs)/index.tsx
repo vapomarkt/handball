@@ -5,6 +5,7 @@ import {
   buildVenueMapsHref,
   DUTY_CATEGORY_LABELS,
   EVENT_TYPE_LABELS,
+  findStandingRowForOpponent,
   formatBuffetQuantity,
   formatCentsEur,
   formatGermanCalendarDate,
@@ -199,6 +200,12 @@ export default function DashboardScreen() {
     queryFn: () => api.listTeamBuffets(teamId!),
     enabled: Boolean(teamId),
   });
+  const standingsQuery = useQuery({
+    queryKey: queryKeys.standings(teamId ?? "-"),
+    queryFn: () => api.getTeamStandings(teamId!),
+    enabled: Boolean(teamId),
+  });
+  const standings = standingsQuery.data?.standings ?? null;
   const membersQuery = useQuery({
     queryKey: queryKeys.members(teamId ?? "-"),
     queryFn: () => api.listTeamMembers(teamId!),
@@ -1253,69 +1260,119 @@ export default function DashboardScreen() {
   }
 
   function renderSeasonFormCard() {
-    if (!seasonSummary) return null;
-    const { lastMatch } = seasonSummary;
-    const goalDiffLabel =
-      seasonSummary.goalDiff > 0
-        ? `+${seasonSummary.goalDiff}`
-        : String(seasonSummary.goalDiff);
+    const hasOfficialStandings = Boolean(
+      standings &&
+        standings.availability === "AVAILABLE" &&
+        standings.ownStanding
+    );
+    const ownStanding = hasOfficialStandings ? standings!.ownStanding! : null;
+    if (!seasonSummary && !ownStanding) return null;
+
+    const lastMatch = seasonSummary?.lastMatch ?? null;
+    const plusPoints = ownStanding?.plusPoints ?? seasonSummary?.plusPoints ?? 0;
+    const minusPoints =
+      ownStanding?.minusPoints ?? seasonSummary?.minusPoints ?? 0;
+    const wins = ownStanding?.wins ?? seasonSummary?.wins ?? 0;
+    const draws = ownStanding?.draws ?? seasonSummary?.draws ?? 0;
+    const losses = ownStanding?.losses ?? seasonSummary?.losses ?? 0;
+    const goalsFor = ownStanding?.goalsFor ?? seasonSummary?.goalsFor ?? 0;
+    const goalsAgainst =
+      ownStanding?.goalsAgainst ?? seasonSummary?.goalsAgainst ?? 0;
+    const goalDiff = ownStanding?.goalDiff ?? seasonSummary?.goalDiff ?? 0;
+    const goalDiffLabel = goalDiff > 0 ? `+${goalDiff}` : String(goalDiff);
 
     return (
       <Card>
         <Pressable
-          onPress={() => router.push(`/termine/${lastMatch.eventId}`)}
+          onPress={() =>
+            router.push(
+              lastMatch
+                ? `/termine/${lastMatch.eventId}`
+                : "/termine?tab=table"
+            )
+          }
           style={styles.seasonHeader}
         >
           <View style={styles.rowBetween}>
-            <Title>Letztes Spiel &amp; Saisonform</Title>
+            <Title>
+              {lastMatch && ownStanding
+                ? "Letztes Spiel & Tabelle"
+                : lastMatch
+                  ? "Letztes Spiel & Saisonform"
+                  : "Aktuelle Liga-Tabelle"}
+            </Title>
             <Text style={styles.pointsBadge}>
-              {seasonSummary.plusPoints}:{seasonSummary.minusPoints} Pkt.
+              {ownStanding && ownStanding.rank !== null
+                ? `Pl. ${ownStanding.rank} · ${plusPoints}:${minusPoints}`
+                : `${plusPoints}:${minusPoints} Pkt.`}
             </Text>
           </View>
-          <View style={styles.rowBetween}>
-            <View style={styles.flex}>
-              <Text style={styles.newsTitle}>
-                {lastMatch.isHome ? "Heim" : "Auswärts"} vs.{" "}
-                {lastMatch.opponentName}
+          {lastMatch ? (
+            <View style={styles.rowBetween}>
+              <View style={styles.flex}>
+                <Text style={styles.newsTitle}>
+                  {lastMatch.isHome ? "Heim" : "Auswärts"} vs.{" "}
+                  {lastMatch.opponentName}
+                </Text>
+                <Muted>
+                  {formatGermanDate(lastMatch.startAt, {
+                    includeWeekday: true,
+                  })}{" "}
+                  · {MATCH_OUTCOME_LABELS[lastMatch.outcome]}
+                </Muted>
+              </View>
+              <Text
+                style={[
+                  styles.seasonScore,
+                  { color: OUTCOME_BG[lastMatch.outcome] },
+                ]}
+              >
+                {lastMatch.scoreWithHalfText}
               </Text>
-              <Muted>
-                {formatGermanDate(lastMatch.startAt, { includeWeekday: true })}{" "}
-                · {MATCH_OUTCOME_LABELS[lastMatch.outcome]}
-              </Muted>
             </View>
-            <Text
-              style={[
-                styles.seasonScore,
-                { color: OUTCOME_BG[lastMatch.outcome] },
-              ]}
-            >
-              {lastMatch.scoreWithHalfText}
-            </Text>
-          </View>
+          ) : null}
         </Pressable>
 
         <View style={styles.seasonFooter}>
           <Muted>
-            {seasonSummary.wins}S · {seasonSummary.draws}U ·{" "}
-            {seasonSummary.losses}N · Tore {seasonSummary.goalsFor}:
-            {seasonSummary.goalsAgainst} ({goalDiffLabel})
+            {wins}S · {draws}U · {losses}N · Tore {goalsFor}:{goalsAgainst} (
+            {goalDiffLabel})
           </Muted>
-          <View style={styles.formRow}>
-            {seasonSummary.recentForm.map((m) => (
-              <View
-                key={m.eventId}
-                style={[
-                  styles.formChip,
-                  { backgroundColor: OUTCOME_BG[m.outcome] },
-                ]}
-              >
-                <Text style={styles.formChipText}>
-                  {OUTCOME_SHORT[m.outcome]}
-                </Text>
-              </View>
-            ))}
-          </View>
+          {seasonSummary && seasonSummary.recentForm.length > 0 ? (
+            <View style={styles.formRow}>
+              {seasonSummary.recentForm.map((m) => (
+                <View
+                  key={m.eventId}
+                  style={[
+                    styles.formChip,
+                    { backgroundColor: OUTCOME_BG[m.outcome] },
+                  ]}
+                >
+                  <Text style={styles.formChipText}>
+                    {OUTCOME_SHORT[m.outcome]}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          ) : null}
         </View>
+
+        {hasOfficialStandings && standings && ownStanding ? (
+          <Pressable
+            onPress={() => router.push("/termine?tab=table")}
+            style={[styles.rowBetween, { marginTop: spacing(2) }]}
+          >
+            <View style={styles.flex}>
+              <Muted>
+                {standings.group?.name ?? "Liga"}
+                {ownStanding.rank !== null
+                  ? ` · ${ownStanding.rank}. von ${standings.activeTeamCount}`
+                  : ""}
+              </Muted>
+            </View>
+            <Text style={styles.linkText}>Tabelle →</Text>
+          </Pressable>
+        ) : null}
       </Card>
     );
   }
@@ -1698,6 +1755,22 @@ export default function DashboardScreen() {
                 </View>
               </View>
               <Title>{nextEvent.title}</Title>
+              {nextEvent.matchDetails &&
+              standings?.availability === "AVAILABLE"
+                ? (() => {
+                    const opp = findStandingRowForOpponent(
+                      standings.rows,
+                      nextEvent.matchDetails.opponentName
+                    );
+                    if (!opp || opp.rank === null) return null;
+                    return (
+                      <Muted>
+                        Gegner: Platz {opp.rank} ({opp.plusPoints}:
+                        {opp.minusPoints} Pkt.)
+                      </Muted>
+                    );
+                  })()
+                : null}
               <Body>{formatDateTime(nextEvent.startAt)}</Body>
               {nextEvent.meetingAt ? (
                 <Muted>Treffpunkt: {formatTimeOnly(nextEvent.meetingAt)}</Muted>
@@ -1815,6 +1888,21 @@ export default function DashboardScreen() {
                 </View>
               </View>
               <Title>{nextMatch.matchDetails.opponentName}</Title>
+              {standings?.availability === "AVAILABLE"
+                ? (() => {
+                    const opp = findStandingRowForOpponent(
+                      standings.rows,
+                      nextMatch.matchDetails.opponentName
+                    );
+                    if (!opp || opp.rank === null) return null;
+                    return (
+                      <Muted>
+                        Platz {opp.rank} ({opp.plusPoints}:{opp.minusPoints}{" "}
+                        Pkt.)
+                      </Muted>
+                    );
+                  })()
+                : null}
               <Body>Anwurf: {formatDateTime(nextMatch.startAt)}</Body>
               {nextMatch.meetingAt ? (
                 <Muted>Treffpunkt: {formatTimeOnly(nextMatch.meetingAt)}</Muted>

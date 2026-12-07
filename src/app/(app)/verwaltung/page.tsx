@@ -1,26 +1,37 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowRight,
   CalendarRange,
   CheckCircle2,
+  Copy,
   Download,
   Eye,
   EyeOff,
   Image as ImageIcon,
   Loader2,
   Lock,
+  MoreHorizontal,
   Pencil,
   Plus,
   Shield,
   Star,
   Trash2,
+  Trophy,
   Upload,
   Users,
 } from "lucide-react";
 import { useAppContext } from "@/components/providers/app-context";
+import { ClubTeamStandingsDialog } from "@/components/standings/club-team-standings-dialog";
 import { CreateTeamDialog } from "@/components/team/create-team-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -39,7 +50,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { GermanDateInput } from "@/components/ui/date-time-input";
+import { FilterChips } from "@/components/ui/filter-chips";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PageHeader } from "@/components/ui/page-header";
@@ -47,6 +65,11 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { formatGermanCalendarDate } from "@/domain/date-time";
 import type { ClubDTO, TeamDTO } from "@/domain/schemas/club";
 import type { SeasonCatalogDTO } from "@/domain/schemas/season-catalog";
+import type {
+  ClubStandingsOverviewDTO,
+  ClubTeamStandingSummaryDTO,
+} from "@/domain/schemas/standings";
+import { formatClubStandingsClipboardSummary } from "@/domain/services/standings-service";
 import { cn } from "@/lib/utils";
 
 function toDateInputValue(iso: string | null): string {
@@ -68,13 +91,43 @@ interface SeasonFormState {
   isDefault: boolean;
 }
 
-export default function AdminSeasonsPage() {
+type AdminTab = "club" | "teams" | "seasons";
+type TeamsFilter = "ALL" | "WITH_TABLE" | "ATTENTION";
+
+function parseInitialAdminTab(param: string | null): AdminTab {
+  if (param === "teams" || param === "seasons" || param === "club") {
+    return param;
+  }
+  return "club";
+}
+
+function AdminSeasonsPageContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const tabFromUrl = searchParams.get("tab");
   const { activeTeam, setActiveTeamId, refreshMe } = useAppContext();
   const isAdmin = Boolean(activeTeam?.isClubAdmin);
   const clubId = activeTeam?.clubId ?? null;
 
-  const [adminTab, setAdminTab] = useState<"club" | "teams" | "seasons">("club");
+  const [adminTabOverride, setAdminTabOverride] = useState<{
+    forUrl: string | null;
+    value: AdminTab;
+  } | null>(null);
+  const adminTab: AdminTab =
+    adminTabOverride && adminTabOverride.forUrl === tabFromUrl
+      ? adminTabOverride.value
+      : parseInitialAdminTab(tabFromUrl);
+  function setAdminTab(next: AdminTab) {
+    setAdminTabOverride({ forUrl: tabFromUrl, value: next });
+  }
+  const [teamsFilter, setTeamsFilter] = useState<TeamsFilter>("ALL");
+  const [clubStandings, setClubStandings] =
+    useState<ClubStandingsOverviewDTO | null>(null);
+  const [standingsDialogTeam, setStandingsDialogTeam] = useState<{
+    teamId: string;
+    teamName: string;
+    leagueName: string | null;
+  } | null>(null);
   const [deleteSeasonTarget, setDeleteSeasonTarget] =
     useState<SeasonCatalogDTO | null>(null);
   const [seasons, setSeasons] = useState<SeasonCatalogDTO[]>([]);
@@ -122,16 +175,61 @@ export default function AdminSeasonsPage() {
     return maxOrder + 10;
   }, [seasons]);
 
+  const standingByTeamId = useMemo(() => {
+    const map = new Map<string, ClubTeamStandingSummaryDTO>();
+    for (const s of clubStandings?.teams ?? []) {
+      map.set(s.teamId, s);
+    }
+    return map;
+  }, [clubStandings]);
+
+  const filteredClubTeams = useMemo(() => {
+    if (teamsFilter === "ALL") return clubTeams;
+    return clubTeams.filter((team) => {
+      const s = standingByTeamId.get(team.id);
+      if (teamsFilter === "WITH_TABLE") {
+        return s?.availability === "AVAILABLE" && s.rank !== null;
+      }
+      if (teamsFilter === "ATTENTION") {
+        return Boolean(s?.needsAttention);
+      }
+      return true;
+    });
+  }, [clubTeams, teamsFilter, standingByTeamId]);
+
+  const handleCopyClubStandings = useCallback(async () => {
+    if (!clubStandings || !activeTeam) return;
+    const text = formatClubStandingsClipboardSummary(
+      clubInfo?.name ?? activeTeam.clubName,
+      clubStandings.teams
+    );
+    try {
+      await navigator.clipboard.writeText(text);
+      setNotice("Tabellenstand aller Mannschaften in die Zwischenablage kopiert.");
+    } catch {
+      setError("Zwischenablage konnte nicht beschrieben werden.");
+    }
+  }, [clubStandings, activeTeam, clubInfo]);
+
   const fetchClubTeams = useCallback(async () => {
     if (!isAdmin || !clubId) return;
     try {
-      const res = await fetch(`/api/v1/clubs/${encodeURIComponent(clubId)}`, {
-        cache: "no-store",
-      });
+      const [res, standingsRes] = await Promise.all([
+        fetch(`/api/v1/clubs/${encodeURIComponent(clubId)}`, {
+          cache: "no-store",
+        }),
+        fetch(`/api/v1/clubs/${encodeURIComponent(clubId)}/standings`, {
+          cache: "no-store",
+        }),
+      ]);
       if (res.ok) {
         const data = await res.json();
         setClubInfo(data.club ?? null);
         setClubTeams(data.teams ?? []);
+      }
+      if (standingsRes.ok) {
+        const stData = await standingsRes.json();
+        setClubStandings(stData.overview ?? null);
       }
     } finally {
       setLoadingTeams(false);
@@ -187,18 +285,29 @@ export default function AdminSeasonsPage() {
       });
 
     if (clubId) {
-      fetch(`/api/v1/clubs/${encodeURIComponent(clubId)}`, {
-        cache: "no-store",
-      })
-        .then(async (res) => {
-          if (!active || !res.ok) return;
-          const data = await res.json();
-          if (active) {
-            setClubInfo(data.club ?? null);
-            setClubTeams(data.teams ?? []);
-            if (data.club?.name) {
-              setNuligaSearchName((prev) => prev || data.club.name);
+      Promise.all([
+        fetch(`/api/v1/clubs/${encodeURIComponent(clubId)}`, {
+          cache: "no-store",
+        }),
+        fetch(`/api/v1/clubs/${encodeURIComponent(clubId)}/standings`, {
+          cache: "no-store",
+        }),
+      ])
+        .then(async ([res, standingsRes]) => {
+          if (!active) return;
+          if (res.ok) {
+            const data = await res.json();
+            if (active) {
+              setClubInfo(data.club ?? null);
+              setClubTeams(data.teams ?? []);
+              if (data.club?.name) {
+                setNuligaSearchName((prev) => prev || data.club.name);
+              }
             }
+          }
+          if (standingsRes.ok) {
+            const stData = await standingsRes.json();
+            if (active) setClubStandings(stData.overview ?? null);
           }
         })
         .finally(() => {
@@ -717,18 +826,68 @@ export default function AdminSeasonsPage() {
         </Card>
       )}
 
-      {/* Mannschaften im Verein */}
+      {/* Mannschaften im Verein inkl. Vereins-Tabellenüberblick */}
       {adminTab === "teams" && activeTeam && (
         <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <Users className="h-4 w-4 text-primary" />
-              Mannschaften · {activeTeam.clubName} ({clubTeams.length})
-            </CardTitle>
-            <CardDescription>
-              Wechsle direkt in den Kader oder lege neue Mannschaften über den
-              Button oben an.
-            </CardDescription>
+          <CardHeader className="space-y-3">
+            <div className="flex items-start justify-between gap-2">
+              <div className="space-y-1 min-w-0">
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <Users className="h-4 w-4 text-primary shrink-0" />
+                  <span className="truncate">
+                    Mannschaften · {activeTeam.clubName} ({clubTeams.length})
+                  </span>
+                </CardTitle>
+                <CardDescription>
+                  Tabellenstände aller Vereinsmannschaften auf einen Blick –
+                  tippe auf eine Platzierung für die komplette Staffel-Tabelle.
+                </CardDescription>
+              </div>
+              {clubStandings && clubStandings.withStandingsCount > 0 && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon"
+                      aria-label="Weitere Vereins-Aktionen"
+                      className="h-9 w-9 shrink-0"
+                    >
+                      <MoreHorizontal className="h-4 w-4" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem
+                      onSelect={() => void handleCopyClubStandings()}
+                    >
+                      <Copy className="h-4 w-4 text-muted-foreground" />
+                      <span>Tabellenstand kopieren</span>
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
+            </div>
+
+            {clubTeams.length > 0 && clubStandings && (
+              <FilterChips
+                ariaLabel="Mannschaften filtern"
+                value={teamsFilter}
+                onChange={(v) => setTeamsFilter(v as TeamsFilter)}
+                options={[
+                  { value: "ALL", label: `Alle (${clubTeams.length})` },
+                  {
+                    value: "WITH_TABLE",
+                    label: `Mit Tabelle (${clubStandings.withStandingsCount})`,
+                  },
+                  {
+                    value: "ATTENTION",
+                    label: `Handlungsbedarf (${
+                      clubStandings.teams.filter((t) => t.needsAttention).length
+                    })`,
+                  },
+                ]}
+              />
+            )}
           </CardHeader>
           <CardContent>
             {loadingTeams ? (
@@ -736,18 +895,30 @@ export default function AdminSeasonsPage() {
                 <Loader2 className="h-4 w-4 animate-spin" />
                 Lade Mannschaften…
               </div>
-            ) : clubTeams.length === 0 ? (
+            ) : filteredClubTeams.length === 0 ? (
               <p className="py-6 text-center text-sm text-muted-foreground">
-                Noch keine Mannschaften gefunden.
+                {clubTeams.length === 0
+                  ? "Noch keine Mannschaften gefunden."
+                  : "Keine Mannschaften für diesen Filter gefunden."}
               </p>
             ) : (
               <div className="divide-y divide-border">
-                {clubTeams.map((team) => {
+                {filteredClubTeams.map((team) => {
                   const isCurrent = team.id === activeTeam.teamId;
+                  const st = standingByTeamId.get(team.id);
+                  const hasTable =
+                    st?.availability === "AVAILABLE" && st.rank !== null;
+                  const diffLabel =
+                    st?.goalDiff != null
+                      ? st.goalDiff > 0
+                        ? `+${st.goalDiff}`
+                        : String(st.goalDiff)
+                      : null;
+
                   return (
                     <div
                       key={team.id}
-                      className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between"
+                      className="flex flex-col gap-2.5 py-3.5 sm:flex-row sm:items-center sm:justify-between"
                     >
                       <div className="min-w-0 space-y-0.5">
                         <div className="flex flex-wrap items-center gap-2">
@@ -755,8 +926,24 @@ export default function AdminSeasonsPage() {
                             {team.name}
                           </span>
                           {team.seasonName && (
-                            <Badge variant="outline" className="text-[11px]">
+                            <span className="text-xs text-muted-foreground">
                               {team.seasonName}
+                            </span>
+                          )}
+                          {st?.attentionReason === "SYNC_ERROR" && (
+                            <Badge
+                              variant="outline"
+                              className="border-amber-400 text-amber-700 dark:text-amber-300 text-[11px]"
+                            >
+                              Sync prüfen
+                            </Badge>
+                          )}
+                          {st?.attentionReason === "NO_LEAGUE_LINK" && (
+                            <Badge
+                              variant="outline"
+                              className="text-muted-foreground text-[11px]"
+                            >
+                              Ohne Liga
                             </Badge>
                           )}
                           {isCurrent && (
@@ -766,25 +953,58 @@ export default function AdminSeasonsPage() {
                           )}
                         </div>
                         <p className="text-xs text-muted-foreground truncate">
-                          {team.leagueName ?? "Ohne Liga-Verknüpfung"}
+                          {st?.groupName ??
+                            team.leagueName ??
+                            (st?.availability === "NOT_APPLICABLE_YOUTH"
+                              ? "Kinderhandball · ohne Tabellenbetrieb"
+                              : "Ohne Liga-Verknüpfung")}
                           {typeof team.memberCount === "number"
                             ? ` · ${team.memberCount} ${team.memberCount === 1 ? "Mitglied" : "Mitglieder"}`
                             : ""}
                         </p>
                       </div>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => {
-                          setActiveTeamId(team.id);
-                          router.push("/team");
-                        }}
-                        className="self-start sm:self-center shrink-0"
-                      >
-                        Zum Kader
-                        <ArrowRight className="h-3.5 w-3.5" />
-                      </Button>
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        {hasTable && st ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() =>
+                              setStandingsDialogTeam({
+                                teamId: team.id,
+                                teamName: team.name,
+                                leagueName: st.groupName ?? team.leagueName,
+                              })
+                            }
+                            className="font-mono text-xs tabular-nums"
+                          >
+                            <Trophy className="h-3.5 w-3.5 text-primary" />
+                            <span>
+                              Pl. {st.rank}/{st.activeTeamCount} ·{" "}
+                              {st.plusPoints}:{st.minusPoints}
+                              {diffLabel ? ` (${diffLabel})` : ""}
+                            </span>
+                          </Button>
+                        ) : st?.availability === "NOT_APPLICABLE_YOUTH" ? (
+                          <span className="text-xs text-muted-foreground px-2">
+                            Ohne Tabellenbetrieb
+                          </span>
+                        ) : null}
+
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => {
+                            setActiveTeamId(team.id);
+                            router.push("/team");
+                          }}
+                        >
+                          Zum Kader
+                          <ArrowRight className="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
                     </div>
                   );
                 })}
@@ -1090,6 +1310,19 @@ export default function AdminSeasonsPage() {
           }}
         />
       )}
+
+      <ClubTeamStandingsDialog
+        team={standingsDialogTeam}
+        onClose={() => setStandingsDialogTeam(null)}
+      />
     </div>
+  );
+}
+
+export default function AdminSeasonsPage() {
+  return (
+    <Suspense fallback={null}>
+      <AdminSeasonsPageContent />
+    </Suspense>
   );
 }

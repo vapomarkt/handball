@@ -3,6 +3,7 @@ import {
   buildGoogleSingleEventUrl,
   buildOutlookSingleEventUrl,
   computeTrainingSchedule,
+  findStandingRowForOpponent,
   formatDepartureTime,
   formatGermanTime,
   formatMatchScore,
@@ -80,6 +81,13 @@ export default function EventDetailScreen() {
   });
 
   const isTrainingEvent = eventQuery.data?.event.type === "TRAINING";
+  const isMatchEvent = Boolean(eventQuery.data?.event.matchDetails);
+
+  const standingsQuery = useQuery({
+    queryKey: queryKeys.standings(teamId || "-"),
+    queryFn: () => api.getTeamStandings(teamId),
+    enabled: Boolean(teamId && isMatchEvent),
+  });
 
   const trainingQuery = useQuery({
     queryKey: queryKeys.eventTraining(teamId, eventId),
@@ -152,6 +160,14 @@ export default function EventDetailScreen() {
   const mine = event.attendances.find((a) => a.memberId === activeMemberId);
   const offline = rsvp.isPaused;
   const md = event.matchDetails;
+  const standings = standingsQuery.data?.standings ?? null;
+  const ownStanding =
+    standings?.availability === "AVAILABLE" ? standings.ownStanding : null;
+  const opponentStanding =
+    standings?.availability === "AVAILABLE" && md
+      ? findStandingRowForOpponent(standings.rows, md.opponentName)
+      : null;
+
   const outcome = md ? getMatchOutcome(md) : null;
   const scoreText = md ? formatMatchScore(md) : null;
   const discrepancy = md ? hasOfficialScoreDiscrepancy(md) : false;
@@ -186,6 +202,17 @@ export default function EventDetailScreen() {
               {md.opponentName}
               {md.jerseySet ? `\nTrikots: ${md.jerseySet.name}` : ""}
             </Body>
+          ) : null}
+          {md && (ownStanding || opponentStanding) ? (
+            <Muted>
+              Tabelle:{" "}
+              {ownStanding && ownStanding.rank !== null
+                ? `Wir Pl. ${ownStanding.rank} (${ownStanding.plusPoints}:${ownStanding.minusPoints})`
+                : "Wir"}
+              {opponentStanding && opponentStanding.rank !== null
+                ? ` · Gegner Pl. ${opponentStanding.rank} (${opponentStanding.plusPoints}:${opponentStanding.minusPoints})`
+                : ""}
+            </Muted>
           ) : null}
           {outcome && scoreText ? (
             <Text

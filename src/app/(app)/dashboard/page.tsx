@@ -79,6 +79,10 @@ import {
 } from "@/domain/schemas/handball";
 import type { LeagueSyncChangeLogDTO } from "@/domain/schemas/league";
 import type { TeamMemberResponseDTO } from "@/domain/schemas/member";
+import type {
+  ClubStandingsOverviewDTO,
+  TeamStandingsOverviewDTO,
+} from "@/domain/schemas/standings";
 import { formatCentsEur } from "@/domain/services/cashbox-service";
 import {
   applyOptimisticRsvpToEvents,
@@ -109,6 +113,7 @@ import {
   summarizeEventCarpools,
   type EventCarpoolSummary,
 } from "@/domain/services/role-dashboard";
+import { findStandingRowForOpponent } from "@/domain/services/standings-service";
 import { cn } from "@/lib/utils";
 
 function formatEventDateTime(iso: string) {
@@ -175,6 +180,11 @@ export default function DashboardPage() {
   const [announcements, setAnnouncements] = useState<TeamAnnouncementDTO[]>([]);
   const [polls, setPolls] = useState<TeamPollDTO[]>([]);
   const [cashbox, setCashbox] = useState<CashboxOverviewDTO | null>(null);
+  const [standings, setStandings] = useState<TeamStandingsOverviewDTO | null>(
+    null
+  );
+  const [clubStandings, setClubStandings] =
+    useState<ClubStandingsOverviewDTO | null>(null);
   const [nextEventCarpoolsState, setNextEventCarpoolsState] = useState<{
     eventId: string;
     items: CarpoolDTO[];
@@ -252,6 +262,7 @@ export default function DashboardPage() {
       fetch(`${base}/polls`, { cache: "no-store" }),
       fetch(`${base}/cashbox`, { cache: "no-store" }),
       fetch(`${base}/buffets`, { cache: "no-store" }),
+      fetch(`${base}/standings`, { cache: "no-store" }),
       roleProfile.isStaff
         ? fetch(`${base}/members`, { cache: "no-store" })
         : Promise.resolve(null),
@@ -261,6 +272,12 @@ export default function DashboardPage() {
       roleProfile.isClubAdmin
         ? fetch(
             `/api/v1/clubs/${encodeURIComponent(activeTeam.clubId)}/matchdays`,
+            { cache: "no-store" }
+          )
+        : Promise.resolve(null),
+      roleProfile.isClubAdmin
+        ? fetch(
+            `/api/v1/clubs/${encodeURIComponent(activeTeam.clubId)}/standings`,
             { cache: "no-store" }
           )
         : Promise.resolve(null),
@@ -278,9 +295,11 @@ export default function DashboardPage() {
           pRes,
           cRes,
           bRes,
+          stRes,
           mRes,
           logRes,
           mdRes,
+          clubStRes,
           whRes,
         ]) => {
           if (!active) return;
@@ -293,6 +312,11 @@ export default function DashboardPage() {
             setMyBuffetContributions(
               (await bRes.json()).myUpcomingContributions ?? []
             );
+          }
+          if (stRes?.ok) {
+            setStandings((await stRes.json()).standings ?? null);
+          } else {
+            setStandings(null);
           }
           if (mRes?.ok) {
             setMembers((await mRes.json()).members ?? []);
@@ -308,6 +332,11 @@ export default function DashboardPage() {
             setMatchdays((await mdRes.json()).matchdays ?? []);
           } else if (!roleProfile.isClubAdmin) {
             setMatchdays([]);
+          }
+          if (clubStRes?.ok) {
+            setClubStandings((await clubStRes.json()).overview ?? null);
+          } else if (!roleProfile.isClubAdmin) {
+            setClubStandings(null);
           }
           if (whRes?.ok) {
             setWorkHours((await whRes.json()).summary ?? null);
@@ -955,6 +984,7 @@ export default function DashboardPage() {
         <ClubAdminOverviewCard
           clubName={activeTeam.clubName}
           summary={clubAdminSummary}
+          clubStandings={clubStandings}
         />
       )}
 
@@ -1042,6 +1072,21 @@ export default function DashboardPage() {
               </div>
               <CardDescription className="font-semibold text-foreground">
                 {nextEvent.title}
+                {nextEvent.matchDetails &&
+                  standings?.availability === "AVAILABLE" && (() => {
+                    const opp = findStandingRowForOpponent(
+                      standings.rows,
+                      nextEvent.matchDetails.opponentName
+                    );
+                    if (!opp || opp.rank === null) return null;
+                    return (
+                      <span className="font-normal text-muted-foreground">
+                        {" "}
+                        · Gegner Platz {opp.rank} ({opp.plusPoints}:
+                        {opp.minusPoints})
+                      </span>
+                    );
+                  })()}
               </CardDescription>
             </CardHeader>
 
@@ -1241,6 +1286,19 @@ export default function DashboardPage() {
                 </div>
                 <CardDescription className="font-semibold text-foreground">
                   {nextMatch.matchDetails.opponentName}
+                  {standings?.availability === "AVAILABLE" && (() => {
+                    const opp = findStandingRowForOpponent(
+                      standings.rows,
+                      nextMatch.matchDetails.opponentName
+                    );
+                    if (!opp || opp.rank === null) return null;
+                    return (
+                      <span className="font-normal text-muted-foreground">
+                        {" "}
+                        · Platz {opp.rank} ({opp.plusPoints}:{opp.minusPoints})
+                      </span>
+                    );
+                  })()}
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">
@@ -1470,13 +1528,17 @@ export default function DashboardPage() {
           <ClubAdminOverviewCard
             clubName={activeTeam.clubName}
             summary={clubAdminSummary}
+            clubStandings={clubStandings}
           />
         )}
 
-      {/* Handball-Saisonform & letztes Ergebnis (nur sichtbar, sobald mind. 1 Ergebnis vorliegt) */}
-      {!loadingData && seasonSummary && (
-        <PlayerSeasonFormCard summary={seasonSummary} />
-      )}
+      {/* Handball-Saisonform, letztes Ergebnis & Tabellenplatz */}
+      {!loadingData &&
+        (seasonSummary ||
+          (standings?.availability === "AVAILABLE" &&
+            Boolean(standings.ownStanding))) && (
+          <PlayerSeasonFormCard summary={seasonSummary} standings={standings} />
+        )}
 
       {/* Eltern-Übersicht verknüpfter Kinder (inkl. Verletzungs-/Statusmeldung & Team-Wechsel) */}
       {me.guardianLinks.length > 0 && (
@@ -1490,6 +1552,12 @@ export default function DashboardPage() {
           <CardContent className="space-y-3">
             {me.guardianLinks.map((link) => {
               const isOtherTeam = link.teamId !== activeTeam.teamId;
+              const childTeamRank =
+                !isOtherTeam &&
+                standings?.availability === "AVAILABLE" &&
+                standings.ownStanding?.rank != null
+                  ? standings.ownStanding.rank
+                  : null;
               return (
                 <div
                   key={link.id}
@@ -1513,6 +1581,9 @@ export default function DashboardPage() {
                         </p>
                         <p className="text-xs text-muted-foreground truncate">
                           {link.teamName} · {link.relationship}
+                          {childTeamRank !== null
+                            ? ` · Platz ${childTeamRank}`
+                            : ""}
                         </p>
                       </div>
                     </Link>

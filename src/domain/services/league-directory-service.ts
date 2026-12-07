@@ -25,6 +25,7 @@ import {
 } from "../schemas/league-directory";
 import { LeagueSyncService } from "./league-sync-service";
 import { resolveNuligaTeamFeed } from "./nuliga-feed-resolver";
+import type { StandingsSyncPort } from "./standings-service";
 
 const NOISE_WORDS = new Set([
   "tus",
@@ -141,7 +142,8 @@ export class LeagueDirectoryService {
     private readonly scouting?: ScoutingRepository,
     private readonly fetchText?: FetchTextFn,
     private readonly clubLogoAutoImporter?: ClubLogoAutoImporter,
-    private readonly providerRegistry?: LeagueProviderRegistry
+    private readonly providerRegistry?: LeagueProviderRegistry,
+    private readonly standingsSync?: StandingsSyncPort
   ) {}
 
   async search(rawQuery: unknown): Promise<LeagueDirectorySearchResponseDTO> {
@@ -445,6 +447,16 @@ export class LeagueDirectoryService {
         } catch {
           // Idempotenz-Schutz bei Parallelität (Unique Constraint [teamId, name])
         }
+      }
+    }
+
+    if (this.standingsSync && !syncSummary) {
+      try {
+        await this.standingsSync.syncGroupStandings(groupTeam.group.id, {
+          bestEffort: true,
+        });
+      } catch {
+        // Best effort: Verknüpfung bleibt auch ohne sofortigen Tabellen-Abruf bestehen.
       }
     }
 

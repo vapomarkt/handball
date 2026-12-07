@@ -329,20 +329,30 @@ function TerminePageContent() {
         `/api/v1/teams/${encodeURIComponent(targetTeamId)}/league-sources`,
         { cache: "no-store" }
       ),
+      fetch(`/api/v1/teams/${encodeURIComponent(targetTeamId)}/standings`, {
+        cache: "no-store",
+      }),
     ])
-      .then(async ([evRes, venRes, rosRes, statRes, jsRes, srcRes]) => {
-        if (!active) return;
-        if (evRes.ok) setEvents((await evRes.json()).events ?? []);
-        if (venRes.ok) setVenues((await venRes.json()).venues ?? []);
-        if (rosRes.ok) setRoster((await rosRes.json()).members ?? []);
-        if (statRes.ok) setStats((await statRes.json()).stats ?? []);
-        if (jsRes.ok) setJerseySets((await jsRes.json()).jerseySets ?? []);
-        if (srcRes.ok) {
-          setLeagueSources((await srcRes.json()).sources ?? []);
-          setLoadedSourcesTeamId(targetTeamId);
+      .then(
+        async ([evRes, venRes, rosRes, statRes, jsRes, srcRes, standingsRes]) => {
+          if (!active) return;
+          if (evRes.ok) setEvents((await evRes.json()).events ?? []);
+          if (venRes.ok) setVenues((await venRes.json()).venues ?? []);
+          if (rosRes.ok) setRoster((await rosRes.json()).members ?? []);
+          if (statRes.ok) setStats((await statRes.json()).stats ?? []);
+          if (jsRes.ok) setJerseySets((await jsRes.json()).jerseySets ?? []);
+          if (srcRes.ok) {
+            setLeagueSources((await srcRes.json()).sources ?? []);
+            setLoadedSourcesTeamId(targetTeamId);
+          }
+          setStandings(
+            standingsRes.ok
+              ? ((await standingsRes.json()).standings ?? null)
+              : null
+          );
+          setError(null);
         }
-        setError(null);
-      })
+      )
       .catch(() => {
         if (active) setError("Termindaten konnten nicht geladen werden.");
       })

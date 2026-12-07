@@ -102,9 +102,11 @@ export interface ProviderStandingsContext {
   seasonName: string;
   federationCode: string;
   ageGroup: LeagueAgeGroup;
+  gender?: TeamGender;
   externalGroupId: string | null;
   externalUrl: string | null;
   sampleTeamUrl?: string | null;
+  clubNames?: string[];
 }
 
 export interface ProviderStandingRowSnapshot {

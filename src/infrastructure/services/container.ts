@@ -119,7 +119,10 @@ const competitionNotifier = new ExpoCompetitionNotificationAdapter();
 
 async function fetchUrlText(url: string): Promise<string> {
   const res = await fetch(url, {
-    headers: { Accept: "text/calendar, text/plain, */*" },
+    headers: {
+      Accept: "text/html, text/calendar, text/plain, */*",
+      "User-Agent": "ThrowOff-Handball-Sync/1.0 (+https://throwoff.app)",
+    },
     signal: AbortSignal.timeout(15_000),
   });
   if (!res.ok) {

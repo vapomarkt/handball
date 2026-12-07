@@ -437,12 +437,230 @@ export function parseNuligaStandingsHtml(
   };
 }
 
+function findHtmlLinks(
+  html: string,
+  needle: string
+): Array<{ href: string; text: string }> {
+  const out: Array<{ href: string; text: string }> = [];
+  const pattern = /<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+  for (const match of html.matchAll(pattern)) {
+    if (!match[1].includes(needle)) continue;
+    const text = stripHtml(match[2]);
+    if (!text) continue;
+    out.push({ href: decodeHtmlEntities(match[1]), text });
+  }
+  return out;
+}
+
+function normalizeStandingsMatchText(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/ä/g, "ae")
+    .replace(/ö/g, "oe")
+    .replace(/ü/g, "ue")
+    .replace(/ß/g, "ss")
+    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function matchesAgeAndGenderHint(
+  text: string,
+  ageGroup?: string | null,
+  gender?: string | null
+): number {
+  if (!ageGroup) return 0;
+  const lower = text.toLowerCase();
+
+  const youthLetter = ageGroup.startsWith("YOUTH_")
+    ? ageGroup === "YOUTH_F_MINI"
+      ? "f"
+      : ageGroup.slice("YOUTH_".length).toLowerCase()
+    : null;
+
+  if (youthLetter) {
+    const genderPrefix =
+      gender === "FEMALE" ? "w" : gender === "MIXED" ? "g" : "m";
+    const exactShort = new RegExp(`\\b${genderPrefix}j?${youthLetter}\\b`, "i");
+    const longForm = new RegExp(
+      `${
+        gender === "FEMALE"
+          ? "weibl"
+          : gender === "MIXED"
+            ? "gemischt"
+            : "m[äa]nnl"
+      }[^\\n]{0,20}jugend\\s*${youthLetter}\\b|\\b${youthLetter}[\\s-]?jugend\\b`,
+      "i"
+    );
+    if (exactShort.test(lower) || longForm.test(lower)) return 30;
+
+    // Andere Jugend-Altersklasse oder anderes Geschlecht -> stark abwerten
+    const otherYouth = lower.match(/\b([mwg])j?([a-f])\b/i);
+    if (
+      otherYouth &&
+      (otherYouth[2].toLowerCase() !== youthLetter ||
+        (gender !== "MIXED" &&
+          otherYouth[1].toLowerCase() !== genderPrefix))
+    ) {
+      return -60;
+    }
+    if (/\b(herren|m[äa]nner|damen|frauen)\b/i.test(lower)) return -60;
+  } else if (ageGroup === "ADULT") {
+    if (gender === "FEMALE" && /\b(damen|frauen)\b/i.test(lower)) return 25;
+    if (gender === "MALE" && /\b(herren|m[äa]nner)\b/i.test(lower)) return 25;
+    if (/\bjugend\b|\b[mwg]j[a-f]\b/i.test(lower)) return -60;
+  }
+
+  return 0;
+}
+
+function pickBestLiveGroupLinkFromClubTeams(
+  html: string,
+  target: {
+    groupName?: string | null;
+    ageGroup?: string | null;
+    gender?: string | null;
+  }
+): { href: string; text: string } | null {
+  const wantedGroup = normalizeStandingsMatchText(target.groupName ?? "");
+  const targetIsCup = CUP_COMPETITION_PATTERN.test(target.groupName ?? "");
+  const wantedTokens = wantedGroup
+    .split(" ")
+    .filter(
+      (t) =>
+        t.length >= 2 &&
+        !new Set(["jugend", "maennliche", "weibliche", "gemischte", "liga"]).has(
+          t
+        )
+    );
+
+  const rows = html.split(/<tr\b[^>]*>/i).slice(1);
+  let best: { href: string; text: string; score: number } | null = null;
+
+  for (const row of rows) {
+    const links = findHtmlLinks(row, "groupPage");
+    if (links.length === 0) continue;
+    const rowText = stripHtml(row);
+    const rowNorm = normalizeStandingsMatchText(rowText);
+
+    for (const link of links) {
+      const linkIsCup = CUP_COMPETITION_PATTERN.test(
+        `${link.text} ${link.href}`
+      );
+      if (linkIsCup && !targetIsCup) continue;
+
+      const linkNorm = normalizeStandingsMatchText(link.text);
+      let score = 0;
+
+      if (wantedGroup && linkNorm === wantedGroup) {
+        score += 100;
+      } else if (
+        wantedGroup &&
+        (linkNorm.includes(wantedGroup) || wantedGroup.includes(linkNorm))
+      ) {
+        score += 80;
+      } else if (wantedTokens.length > 0) {
+        let matched = 0;
+        for (const token of wantedTokens) {
+          if (linkNorm.includes(token) || rowNorm.includes(token)) {
+            matched += 1;
+          }
+        }
+        score += Math.round((matched / wantedTokens.length) * 65);
+      }
+
+      score += matchesAgeAndGenderHint(
+        `${rowText} ${link.text}`,
+        target.ageGroup,
+        target.gender
+      );
+
+      if (score >= 40 && (!best || score > best.score)) {
+        best = { href: link.href, text: link.text, score };
+      }
+    }
+  }
+
+  return best ? { href: best.href, text: best.text } : null;
+}
+
+async function resolveLiveGroupUrlViaClubSearch(
+  fetchText: FetchTextFn,
+  target: {
+    baseUrl: URL;
+    federationParam: string;
+    clubNames: string[];
+    groupName?: string | null;
+    ageGroup?: string | null;
+    gender?: string | null;
+  }
+): Promise<string | null> {
+  const uniqueClubs = Array.from(
+    new Set(target.clubNames.map((c) => c.trim()).filter((c) => c.length >= 2))
+  ).slice(0, 2);
+
+  for (const clubName of uniqueClubs) {
+    try {
+      const searchTerm = (clubName.split("/")[0] ?? clubName)
+        .replace(/\([^)]*\)/g, "")
+        .trim();
+      if (searchTerm.length < 2) continue;
+
+      const searchUrl = new URL(
+        `clubSearch?federation=${encodeURIComponent(target.federationParam)}&searchFor=${encodeURIComponent(searchTerm)}`,
+        target.baseUrl
+      ).toString();
+      const searchHtml = await fetchText(searchUrl);
+      const clubLinks = findHtmlLinks(searchHtml, "clubInfoDisplay");
+      const wantedClub = normalizeStandingsMatchText(clubName);
+      const clubLink =
+        clubLinks.find(
+          (l) => normalizeStandingsMatchText(l.text) === wantedClub
+        ) ??
+        clubLinks.find((l) => {
+          const norm = normalizeStandingsMatchText(l.text);
+          return norm.includes(wantedClub) || wantedClub.includes(norm);
+        }) ??
+        clubLinks[0];
+
+      const clubId = clubLink?.href.match(/club=(\d+)/)?.[1];
+      if (!clubId) continue;
+
+      const teamsUrl = new URL(
+        `clubTeams?club=${clubId}`,
+        target.baseUrl
+      ).toString();
+      const teamsHtml = await fetchText(teamsUrl);
+      const bestGroup = pickBestLiveGroupLinkFromClubTeams(teamsHtml, {
+        groupName: target.groupName,
+        ageGroup: target.ageGroup,
+        gender: target.gender,
+      });
+      if (!bestGroup) continue;
+
+      const absGroupUrl = new URL(bestGroup.href, target.baseUrl).toString();
+      if (isAllowedNuligaUrl(absGroupUrl)) {
+        return absGroupUrl;
+      }
+    } catch {
+      // Best-effort: nächsten Vereinsnamen versuchen
+    }
+  }
+
+  return null;
+}
+
 export async function fetchNuligaGroupStandings(
   fetchText: FetchTextFn,
   target: {
     groupUrl?: string | null;
     teamUrl?: string | null;
     groupName?: string | null;
+    federationCode?: string | null;
+    seasonName?: string | null;
+    ageGroup?: string | null;
+    gender?: string | null;
+    clubNames?: string[];
     isYouthNoTableGroup?: boolean;
   }
 ): Promise<ParsedNuligaStandingsResult> {
@@ -458,39 +676,93 @@ export async function fetchNuligaGroupStandings(
     )
   );
 
-  if (candidates.length === 0) {
-    return {
-      status: target.isYouthNoTableGroup
-        ? "NOT_APPLICABLE_YOUTH"
-        : "UNAVAILABLE",
-      rows: [],
-      sourceUrl: null,
-    };
-  }
-
   let lastResult: ParsedNuligaStandingsResult | null = null;
+  let lastError: unknown = null;
+
+  // 1. Direkte Staffelseite(n) versuchen (resilient gegen 404/Fehler auf einzelnen Kandidaten)
   for (const url of candidates) {
-    const html = await fetchText(url);
-    const parsed = parseNuligaStandingsHtml(html, {
-      baseUrl: url,
-      groupName: target.groupName,
-      isYouthNoTableGroup: target.isYouthNoTableGroup,
-    });
-    if (
-      parsed.status === "AVAILABLE" ||
-      parsed.status === "NOT_APPLICABLE_YOUTH" ||
-      parsed.status === "UNSUPPORTED_COMPETITION"
-    ) {
-      return parsed;
+    try {
+      const html = await fetchText(url);
+      const parsed = parseNuligaStandingsHtml(html, {
+        baseUrl: url,
+        groupName: target.groupName,
+        isYouthNoTableGroup: target.isYouthNoTableGroup,
+      });
+      if (
+        parsed.status === "AVAILABLE" ||
+        parsed.status === "NOT_APPLICABLE_YOUTH" ||
+        parsed.status === "UNSUPPORTED_COMPETITION"
+      ) {
+        return parsed;
+      }
+      lastResult = parsed;
+    } catch (err) {
+      lastError = err;
     }
-    lastResult = parsed;
   }
 
-  return (
-    lastResult ?? {
-      status: "UNAVAILABLE",
-      rows: [],
-      sourceUrl: candidates[0] ?? null,
+  // 2. Self-Healing Fallback: falls gespeicherte groupUrl veraltet / 404 ist (z. B. Seed-URL oder neue nuLiga-ID),
+  // aktuelle Live-groupPage über clubSearch -> clubTeams auflösen!
+  const sampleUrl = target.groupUrl ?? target.teamUrl ?? null;
+  if (
+    sampleUrl &&
+    isAllowedNuligaUrl(sampleUrl) &&
+    target.clubNames &&
+    target.clubNames.length > 0
+  ) {
+    try {
+      const parsedSample = new URL(sampleUrl);
+      const baseUrl = new URL(".", parsedSample);
+      const hostPrefix = parsedSample.hostname.split("-")[0]?.toUpperCase();
+      const fedParam =
+        (target.federationCode && target.federationCode.trim().toUpperCase()) ||
+        (hostPrefix && hostPrefix.length >= 2 ? hostPrefix : "HVNB");
+
+      const healedUrl = await resolveLiveGroupUrlViaClubSearch(fetchText, {
+        baseUrl,
+        federationParam: fedParam,
+        clubNames: target.clubNames,
+        groupName: target.groupName,
+        ageGroup: target.ageGroup,
+        gender: target.gender,
+      });
+
+      if (healedUrl && !candidates.includes(healedUrl)) {
+        const html = await fetchText(healedUrl);
+        const parsed = parseNuligaStandingsHtml(html, {
+          baseUrl: healedUrl,
+          groupName: target.groupName,
+          isYouthNoTableGroup: target.isYouthNoTableGroup,
+        });
+        if (
+          parsed.status === "AVAILABLE" ||
+          parsed.status === "NOT_APPLICABLE_YOUTH" ||
+          parsed.status === "UNSUPPORTED_COMPETITION"
+        ) {
+          return parsed;
+        }
+        lastResult = parsed;
+      }
+    } catch (err) {
+      lastError = err;
     }
-  );
+  }
+
+  if (lastResult) {
+    return lastResult;
+  }
+
+  if (lastError) {
+    throw new Error(
+      "Die offizielle Staffelseite beim Verband konnte derzeit nicht erreicht werden (HTTP 404). Bitte prüfe unter Wettbewerbe, ob die aktuelle Staffel ausgewählt ist."
+    );
+  }
+
+  return {
+    status: target.isYouthNoTableGroup
+      ? "NOT_APPLICABLE_YOUTH"
+      : "UNAVAILABLE",
+    rows: [],
+    sourceUrl: candidates[0] ?? null,
+  };
 }

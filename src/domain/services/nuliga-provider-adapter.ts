@@ -68,6 +68,11 @@ export class NuligaProviderAdapter implements ExternalLeagueDataProvider {
       groupUrl: context.externalUrl,
       teamUrl: context.sampleTeamUrl ?? null,
       groupName: context.groupName,
+      federationCode: context.federationCode,
+      seasonName: context.seasonName,
+      ageGroup: context.ageGroup,
+      gender: context.gender,
+      clubNames: context.clubNames,
       isYouthNoTableGroup: context.ageGroup === "YOUTH_F_MINI",
     });
   }

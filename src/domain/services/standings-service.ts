@@ -329,9 +329,13 @@ export class StandingsService implements StandingsSyncPort {
         seasonName: group.seasonName,
         federationCode: group.federationCode,
         ageGroup: group.ageGroup,
+        gender: group.gender,
         externalGroupId: group.externalGroupId,
         externalUrl: group.externalUrl,
         sampleTeamUrl,
+        clubNames: group.teams
+          .map((t) => t.clubName || t.name)
+          .filter((n) => n.trim().length >= 2),
       });
 
       const byExternalId = new Map(
@@ -376,11 +380,26 @@ export class StandingsService implements StandingsSyncPort {
         }
       );
 
+      // Falls Self-Healing über clubSearch/clubTeams eine aktuellere Staffelseite gefunden hat, dauerhaft speichern
+      let resolvedExternalUrl: string | null | undefined;
+      let resolvedExternalGroupId: string | null | undefined;
+      if (
+        fetched.sourceUrl &&
+        fetched.sourceUrl !== group.externalUrl &&
+        fetched.sourceUrl.includes("groupPage")
+      ) {
+        resolvedExternalUrl = fetched.sourceUrl;
+        const matchGroupId = fetched.sourceUrl.match(/[?&]group=(\d+)/i)?.[1];
+        if (matchGroupId) resolvedExternalGroupId = matchGroupId;
+      }
+
       await this.repo.replaceGroupStandings({
         leagueGroupId: group.id,
         status: fetched.status,
         syncedAt,
         rows: mappedRows,
+        ...(resolvedExternalUrl ? { resolvedExternalUrl } : {}),
+        ...(resolvedExternalGroupId ? { resolvedExternalGroupId } : {}),
       });
     } catch (err) {
       const message =
@@ -419,13 +438,15 @@ export class StandingsService implements StandingsSyncPort {
       throw DomainError.forbidden("Kein Zugriff auf diese Mannschaft.");
     }
 
-    // Einmaliger Best-Effort-Erstbezug, wenn eine Staffel frisch verknüpft/migriert wurde
-    // und noch nie synchronisiert wurde (kein Loop bei Fehler, da standingsError gesetzt wird).
+    // Einmaliger Best-Effort-Erstbezug (inkl. einmaliger Selbstheilung bei altem 404-Fehler)
     const initialGroup = ctx.leagueGroupTeam?.group;
+    const isRetryableLegacy404 =
+      initialGroup?.standingsError ===
+      "Abruf der Liga-Quelle fehlgeschlagen (HTTP 404).";
     if (
       initialGroup &&
       !initialGroup.standingsSyncedAt &&
-      !initialGroup.standingsError &&
+      (!initialGroup.standingsError || isRetryableLegacy404) &&
       ctx.rows.length === 0 &&
       !isYouthNoTableAgeGroup(ctx.ageGroup) &&
       this.providerRegistry.get(initialGroup.externalProvider)

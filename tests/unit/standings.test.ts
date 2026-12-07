@@ -16,6 +16,7 @@ import type {
 import { NuligaProviderAdapter } from "@/domain/services/nuliga-provider-adapter";
 import {
   deriveNuligaGroupStandingsUrl,
+  fetchNuligaGroupStandings,
   parseNuligaStandingsHtml,
 } from "@/domain/services/nuliga-standings-parser";
 import {
@@ -381,6 +382,49 @@ describe("nuLiga Tabellen-Parser (nuliga-standings-parser)", () => {
       "https://bhv-handball.liga.nu/cgi-bin/WebObjects/nuLigaHBDE.woa/wa/groupPage?championship=BHV+26%2F27&group=7001"
     );
     expect(deriveNuligaGroupStandingsUrl("https://evil.example.com/groupPage")).toBeNull();
+  });
+
+  it("heilt veraltete HTTP-404-Staffel-URLs automatisch über clubSearch -> clubTeams -> Live-groupPage", async () => {
+    const fetchText = vi.fn(async (url: string) => {
+      if (url.includes("group=427189")) {
+        throw new Error("Abruf der Liga-Quelle fehlgeschlagen (HTTP 404).");
+      }
+      if (url.includes("clubSearch")) {
+        return `<a href="/cgi-bin/WebObjects/nuLigaHBDE.woa/wa/clubInfoDisplay?club=55123">TuS Jahn Hollenstedt</a>`;
+      }
+      if (url.includes("clubTeams?club=55123")) {
+        return `
+          <table>
+            <tr>
+              <td>männliche Jugend D</td>
+              <td><a href="/cgi-bin/WebObjects/nuLigaHBDE.woa/wa/groupPage?championship=HRLS+25%2F26&group=999111">Regionsoberliga männliche Jugend D Nord</a></td>
+            </tr>
+            <tr>
+              <td>weibliche Jugend D</td>
+              <td><a href="/cgi-bin/WebObjects/nuLigaHBDE.woa/wa/groupPage?championship=HRLS+25%2F26&group=999222">Regionsoberliga weibliche Jugend D</a></td>
+            </tr>
+          </table>
+        `;
+      }
+      if (url.includes("group=999111")) {
+        return SAMPLE_NULIGA_GROUP_PAGE_HTML;
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    const result = await fetchNuligaGroupStandings(fetchText, {
+      groupUrl:
+        "https://hvnb-handball.liga.nu/cgi-bin/WebObjects/nuLigaHBDE.woa/wa/groupPage?championship=HRLU+26%2F27&group=427189",
+      groupName: "Regionsoberliga männliche Jugend D Nord",
+      federationCode: "HVNB",
+      ageGroup: "YOUTH_D",
+      gender: "MALE",
+      clubNames: ["TuS Jahn Hollenstedt"],
+    });
+
+    expect(result.status).toBe("AVAILABLE");
+    expect(result.rows.length).toBeGreaterThan(0);
+    expect(result.sourceUrl).toContain("championship=HRLS+25%2F26&group=999111");
   });
 });
 

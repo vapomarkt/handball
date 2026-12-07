@@ -1,4 +1,5 @@
 import type { TeamCompetitionSummaryDTO } from "../schemas/competition";
+import type { TeamGender } from "../schemas/handball";
 import type { LeagueProviderType, SyncStatus } from "../schemas/league";
 import type { LeagueAgeGroup } from "../schemas/league-catalog";
 import type {
@@ -62,6 +63,7 @@ export interface LeagueGroupStandingsTargetRecord {
   countryCode: string;
   federationCode: string;
   ageGroup: LeagueAgeGroup;
+  gender?: TeamGender;
   externalProvider: LeagueProviderType;
   externalGroupId: string | null;
   externalUrl: string | null;
@@ -165,6 +167,8 @@ export interface StandingsRepository {
     status: LeagueStandingsStatus;
     syncedAt: Date;
     rows: UpsertLeagueGroupStandingRowInput[];
+    resolvedExternalUrl?: string | null;
+    resolvedExternalGroupId?: string | null;
   }): Promise<void>;
 
   recordGroupStandingsError(

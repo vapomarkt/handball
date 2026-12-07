@@ -106,6 +106,7 @@ export class PrismaStandingsRepository implements StandingsRepository {
       countryCode: group.countryCode,
       federationCode: group.federationCode,
       ageGroup: group.ageGroup,
+      gender: group.gender,
       externalProvider: group.externalProvider,
       externalGroupId: group.externalGroupId,
       externalUrl: group.externalUrl,
@@ -121,6 +122,8 @@ export class PrismaStandingsRepository implements StandingsRepository {
     status: LeagueStandingsStatus;
     syncedAt: Date;
     rows: UpsertLeagueGroupStandingRowInput[];
+    resolvedExternalUrl?: string | null;
+    resolvedExternalGroupId?: string | null;
   }): Promise<void> {
     await prisma.$transaction(async (tx) => {
       await tx.leagueGroupStanding.deleteMany({
@@ -160,6 +163,12 @@ export class PrismaStandingsRepository implements StandingsRepository {
           standingsStatus: input.status,
           standingsSyncedAt: input.syncedAt,
           standingsError: null,
+          ...(input.resolvedExternalUrl
+            ? { externalUrl: input.resolvedExternalUrl }
+            : {}),
+          ...(input.resolvedExternalGroupId
+            ? { externalGroupId: input.resolvedExternalGroupId }
+            : {}),
         },
       });
     });

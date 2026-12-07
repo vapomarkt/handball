@@ -35,6 +35,8 @@ interface CompetitionQuickFixDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   standings: TeamStandingsOverviewDTO;
+  clubName?: string;
+  defaultShowAddPicker?: boolean;
   onUpdated: (updated: TeamStandingsOverviewDTO) => void;
 }
 
@@ -49,6 +51,8 @@ export function CompetitionQuickFixDialog({
   open,
   onOpenChange,
   standings,
+  clubName,
+  defaultShowAddPicker = false,
   onUpdated,
 }: CompetitionQuickFixDialogProps) {
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -57,7 +61,7 @@ export function CompetitionQuickFixDialog({
     standings.autoCompetitionSync ?? true
   );
   const [searchingNew, setSearchingNew] = useState(false);
-  const [showAddPicker, setShowAddPicker] = useState(false);
+  const [showAddPicker, setShowAddPicker] = useState(defaultShowAddPicker);
   const [pickedTeam, setPickedTeam] = useState<SelectedHvnbTeam | null>(null);
   const [autoImportSchedule, setAutoImportSchedule] = useState(true);
   const [seedGroupOpponents, setSeedGroupOpponents] = useState(true);
@@ -479,6 +483,7 @@ export function CompetitionQuickFixDialog({
               <div className="space-y-3 pt-1">
                 <HvnbTeamPicker
                   federationCode={standings.group?.federationCode ?? null}
+                  clubName={clubName}
                   seasonName={standings.group?.seasonName}
                   ageGroup={standings.ageGroup ?? undefined}
                   selected={pickedTeam}

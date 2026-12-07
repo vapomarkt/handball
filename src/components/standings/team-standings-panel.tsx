@@ -43,6 +43,7 @@ import { StandingsSettingsDialog } from "./standings-settings-dialog";
 
 interface TeamStandingsPanelProps {
   standings: TeamStandingsOverviewDTO | null;
+  clubName?: string;
   loading?: boolean;
   isStaff: boolean;
   compact?: boolean;
@@ -64,6 +65,7 @@ function formatSyncTimestamp(iso: string | null): string {
 
 export function TeamStandingsPanel({
   standings,
+  clubName,
   loading = false,
   isStaff,
   compact = false,
@@ -372,7 +374,7 @@ export function TeamStandingsPanel({
             isStaff ? (
               <Button
                 onClick={() =>
-                  onOpenLeagueSync
+                  compact && onOpenLeagueSync
                     ? onOpenLeagueSync()
                     : setCompetitionsOpen(true)
                 }
@@ -436,6 +438,8 @@ export function TeamStandingsPanel({
             open={competitionsOpen}
             onOpenChange={setCompetitionsOpen}
             standings={standings}
+            clubName={clubName}
+            defaultShowAddPicker={standings.availability === "NO_LEAGUE_LINK"}
             onUpdated={(updated) => onStandingsUpdated?.(updated)}
           />
         )}
@@ -851,6 +855,7 @@ export function TeamStandingsPanel({
             open={competitionsOpen}
             onOpenChange={setCompetitionsOpen}
             standings={standings}
+            clubName={clubName}
             onUpdated={(updated) => onStandingsUpdated?.(updated)}
           />
         </>

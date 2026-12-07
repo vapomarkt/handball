@@ -8,9 +8,21 @@ import type {
   UpdateTeamCompetitionLinkInput,
   UpsertTeamCompetitionLinkInput,
 } from "@/domain/adapters/competition-repository";
+import { resolveFederationByNuligaHost } from "@/domain/data/federation-registry";
 import type { TeamGender } from "@/domain/schemas/handball";
 import type { LeagueAgeGroup } from "@/domain/schemas/league-catalog";
 import { prisma } from "../db/prisma";
+
+function inferFederationFromSources(
+  sources: Array<{ sourceUrl: string | null }>
+): string | null {
+  for (const s of sources) {
+    if (!s.sourceUrl) continue;
+    const fed = resolveFederationByNuligaHost(s.sourceUrl);
+    if (fed) return fed.federationCode;
+  }
+  return null;
+}
 
 const LINK_INCLUDE = {
   leagueGroup: {
@@ -207,9 +219,18 @@ export class PrismaTeamCompetitionRepository
         club: { select: { name: true } },
         season: { select: { name: true } },
         league: { select: { federationCode: true } },
+        leagueImportSources: {
+          where: { sourceUrl: { not: null } },
+          select: { sourceUrl: true },
+        },
       },
     });
     if (!t || !t.ageGroup) return null;
+
+    const inferredFed =
+      t.directoryFederationCode ??
+      t.league?.federationCode ??
+      inferFederationFromSources(t.leagueImportSources);
 
     return {
       teamId: t.id,
@@ -220,8 +241,7 @@ export class PrismaTeamCompetitionRepository
       ageGroup: t.ageGroup,
       gender: t.gender,
       autoCompetitionSync: t.autoCompetitionSync,
-      directoryFederationCode:
-        t.directoryFederationCode ?? t.league?.federationCode ?? null,
+      directoryFederationCode: inferredFed,
       directoryRegionCode: t.directoryRegionCode,
       directoryExternalClubId: t.directoryExternalClubId,
       directoryClubName: t.directoryClubName,
@@ -243,17 +263,33 @@ export class PrismaTeamCompetitionRepository
         OR: [
           { directoryFederationCode: fed },
           { league: { federationCode: fed } },
+          {
+            directoryFederationCode: null,
+            leagueGroupTeamId: null,
+            leagueImportSources: { some: { sourceUrl: { not: null } } },
+          },
         ],
       },
       include: {
         club: { select: { name: true } },
         season: { select: { name: true } },
         league: { select: { federationCode: true } },
+        leagueImportSources: {
+          where: { sourceUrl: { not: null } },
+          select: { sourceUrl: true },
+        },
       },
     });
 
     return rows
-      .filter((t) => t.ageGroup !== null)
+      .filter((t) => {
+        if (t.ageGroup === null) return false;
+        const resolvedFed =
+          t.directoryFederationCode ??
+          t.league?.federationCode ??
+          inferFederationFromSources(t.leagueImportSources);
+        return resolvedFed?.toUpperCase() === fed;
+      })
       .map((t) => ({
         teamId: t.id,
         clubId: t.clubId,
@@ -263,8 +299,7 @@ export class PrismaTeamCompetitionRepository
         ageGroup: t.ageGroup!,
         gender: t.gender,
         autoCompetitionSync: t.autoCompetitionSync,
-        directoryFederationCode:
-          t.directoryFederationCode ?? t.league?.federationCode ?? fed,
+        directoryFederationCode: fed,
         directoryRegionCode: t.directoryRegionCode,
         directoryExternalClubId: t.directoryExternalClubId,
         directoryClubName: t.directoryClubName,

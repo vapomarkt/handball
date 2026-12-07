@@ -1085,6 +1085,7 @@ function TerminePageContent() {
       {effectiveTab === "table" && showTableTab && (
         <TeamStandingsPanel
           standings={standings}
+          clubName={activeTeam.clubName}
           loading={loading}
           isStaff={isStaff}
           onStandingsUpdated={setStandings}

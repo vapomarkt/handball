@@ -409,7 +409,7 @@ export class StandingsService implements StandingsSyncPort {
             competitionId: nowMsOrOptions.competitionId ?? null,
           };
 
-    const ctx = await this.repo.findTeamStandingsContext(teamId, {
+    let ctx = await this.repo.findTeamStandingsContext(teamId, {
       competitionId: options.competitionId,
     });
     if (!ctx) {
@@ -417,6 +417,28 @@ export class StandingsService implements StandingsSyncPort {
     }
     if (!canViewTeam(viewer, ctx.teamId, ctx.clubId)) {
       throw DomainError.forbidden("Kein Zugriff auf diese Mannschaft.");
+    }
+
+    // Einmaliger Best-Effort-Erstbezug, wenn eine Staffel frisch verknüpft/migriert wurde
+    // und noch nie synchronisiert wurde (kein Loop bei Fehler, da standingsError gesetzt wird).
+    const initialGroup = ctx.leagueGroupTeam?.group;
+    if (
+      initialGroup &&
+      !initialGroup.standingsSyncedAt &&
+      !initialGroup.standingsError &&
+      ctx.rows.length === 0 &&
+      !isYouthNoTableAgeGroup(ctx.ageGroup) &&
+      this.providerRegistry.get(initialGroup.externalProvider)
+        ?.fetchGroupStandings
+    ) {
+      await this.syncGroupStandings(initialGroup.id, {
+        bestEffort: true,
+        now: new Date(options.nowMs),
+      });
+      const reloaded = await this.repo.findTeamStandingsContext(teamId, {
+        competitionId: options.competitionId,
+      });
+      if (reloaded) ctx = reloaded;
     }
 
     const viewerIsStaff = isTeamStaff(viewer, ctx.teamId, ctx.clubId);

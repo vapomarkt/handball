@@ -283,6 +283,14 @@ async function main() {
   });
 
   // 4. Mannschaften: männliche D-Jugend (Haupt-Demo-Team), 1. Herren, 1. Damen
+  const hvnbMjdGroupTeam = await prisma.leagueGroupTeam.findFirst({
+    where: {
+      externalTeamId: "1762852",
+      leagueGroup: { code: "HVNB-2627-HRLU-MJD-ROL-NORD" },
+    },
+    include: { leagueGroup: { select: { id: true, leagueId: true } } },
+  });
+
   const mjdTeam = await prisma.team.upsert({
     where: {
       clubId_seasonId_name: {
@@ -296,7 +304,14 @@ async function main() {
       ageGroup: LeagueAgeGroup.YOUTH_D,
       gender: TeamGender.MALE,
       usesResin: false,
+      leagueId: hvnbMjdGroupTeam?.leagueGroup.leagueId ?? undefined,
       leagueName: "Regionsoberliga MJD Nord",
+      leagueGroupTeamId: hvnbMjdGroupTeam?.id ?? undefined,
+      autoCompetitionSync: true,
+      directoryFederationCode: "HVNB",
+      directoryRegionCode: "HRLU",
+      directoryClubName: "TuS Jahn Hollenstedt",
+      directoryTeamOrdinal: 1,
     },
     create: {
       id: "team-tjh-mjd",
@@ -307,9 +322,43 @@ async function main() {
       ageGroup: LeagueAgeGroup.YOUTH_D,
       gender: TeamGender.MALE,
       usesResin: false,
+      leagueId: hvnbMjdGroupTeam?.leagueGroup.leagueId ?? null,
       leagueName: "Regionsoberliga MJD Nord",
+      leagueGroupTeamId: hvnbMjdGroupTeam?.id ?? null,
+      autoCompetitionSync: true,
+      directoryFederationCode: "HVNB",
+      directoryRegionCode: "HRLU",
+      directoryClubName: "TuS Jahn Hollenstedt",
+      directoryTeamOrdinal: 1,
     },
   });
+
+  if (hvnbMjdGroupTeam) {
+    await prisma.teamCompetitionLink.upsert({
+      where: {
+        teamId_leagueGroupTeamId: {
+          teamId: mjdTeam.id,
+          leagueGroupTeamId: hvnbMjdGroupTeam.id,
+        },
+      },
+      update: {
+        role: "PRIMARY",
+        status: "ACTIVE",
+        phaseType: "REGULAR",
+      },
+      create: {
+        clubId: club.id,
+        teamId: mjdTeam.id,
+        leagueGroupTeamId: hvnbMjdGroupTeam.id,
+        leagueGroupId: hvnbMjdGroupTeam.leagueGroup.id,
+        role: "PRIMARY",
+        status: "ACTIVE",
+        phaseType: "REGULAR",
+        origin: "ONBOARDING",
+        acknowledgedByStaffAt: new Date(),
+      },
+    });
+  }
 
   await prisma.team.upsert({
     where: {
@@ -1330,6 +1379,7 @@ async function main() {
       name: "nuLiga Regionsoberliga MJD Nord (HVNB iCal)",
       sourceUrl: NULIGA_MJD_ICAL_URL,
       teamNameMatch: "TuS Jahn Hollenstedt",
+      leagueGroupTeamId: hvnbMjdGroupTeam?.id ?? undefined,
       isEnabled: true,
       syncIntervalMinutes: 60,
     },
@@ -1337,7 +1387,8 @@ async function main() {
       id: "source-mjd-nuliga-ical",
       clubId: club.id,
       teamId: mjdTeam.id,
-      provider: LeagueProviderType.ICAL_URL,
+      leagueGroupTeamId: hvnbMjdGroupTeam?.id ?? null,
+      provider: LeagueProviderType.HVNB_NULIGA,
       name: "nuLiga Regionsoberliga MJD Nord (HVNB iCal)",
       sourceUrl: NULIGA_MJD_ICAL_URL,
       teamNameMatch: "TuS Jahn Hollenstedt",

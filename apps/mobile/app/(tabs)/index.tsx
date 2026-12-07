@@ -2,7 +2,6 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   applyOptimisticCashEntryPaid,
   applyOptimisticRsvpToEvents,
-  AVAILABILITY_STATUS_LABELS,
   buildVenueMapsHref,
   DUTY_CATEGORY_LABELS,
   EVENT_TYPE_LABELS,
@@ -1129,82 +1128,6 @@ export default function DashboardScreen() {
     );
   }
 
-  function renderStatusDeviationBanner() {
-    if (
-      !activeMembership ||
-      !roleProfile.isPlayer ||
-      activeMembership.availabilityStatus === "FIT"
-    ) {
-      return null;
-    }
-    const isInjured = activeMembership.availabilityStatus === "INJURED";
-    const formatted = formatMemberAvailabilityDetails({
-      availabilityStatus: activeMembership.availabilityStatus,
-      injuryBodyArea: activeMembership.injuryBodyArea ?? null,
-      injuryCapability: activeMembership.injuryCapability ?? null,
-      medicalSportsBan: activeMembership.medicalSportsBan ?? false,
-      unavailableUntil: activeMembership.unavailableUntil ?? null,
-      injuryNote: activeMembership.injuryNote ?? null,
-    });
-    const detailSubline =
-      formatted.summaryParts.length > 0
-        ? formatted.summaryParts.join(" · ")
-        : activeMembership.injuryNote ||
-          "Trainer sehen dich als nicht einsatzbereit";
-
-    return (
-      <View
-        style={[
-          styles.finesBanner,
-          isInjured && styles.injuredBanner,
-          styles.statusAlertRow,
-        ]}
-      >
-        <View style={styles.flex}>
-          <Text
-            style={[
-              styles.finesText,
-              isInjured && styles.injuredText,
-            ]}
-          >
-            Dein Status: {formatted.badgeLabel}
-            {formatted.isExpired ? " · abgelaufen" : ""}
-          </Text>
-          <Muted>{detailSubline}</Muted>
-        </View>
-        <View style={styles.expiryActions}>
-          <Pressable
-            onPress={() =>
-              openSelfAvailabilityModal(
-                activeMembership.availabilityStatus as
-                  | "INJURED"
-                  | "UNAVAILABLE",
-                false
-              )
-            }
-            style={styles.expiryBtnGhost}
-          >
-            <Text style={styles.expiryBtnGhostText}>
-              {formatted.hasDetails ? "Details" : "Ergänzen"}
-            </Text>
-          </Pressable>
-          <Pressable
-            disabled={availabilityMutation.isPending}
-            onPress={() =>
-              availabilityMutation.mutate({
-                teamId: teamId!,
-                availabilityStatus: "FIT",
-              })
-            }
-            style={styles.inlineActionBtn}
-          >
-            <Text style={styles.inlineActionText}>✓ Fit</Text>
-          </Pressable>
-        </View>
-      </View>
-    );
-  }
-
   function renderPersonalDutiesCard(showCompactWorkHours: boolean) {
     const hasPersonalItems =
       personalDuties.length > 0 || myBuffetContributions.length > 0;
@@ -1710,8 +1633,8 @@ export default function DashboardScreen() {
           </Title>
         )}
 
-        {/* Abweichender Fitness-Status (nur sichtbar bei Verletzt / Abwesend mit 1-Klick „Wieder fit“) */}
-        {renderStatusDeviationBanner()}
+        {/* Spieler-Status ganz oben (Fit / Verletzt / Abwesend inkl. Details) */}
+        {roleProfile.isPlayer ? renderAvailabilityCard() : null}
 
         {/* Eltern-Hinweis fehlender Notfallkontakt */}
         {childrenMissingEmergency.length > 0 ? (
@@ -2387,9 +2310,6 @@ export default function DashboardScreen() {
         {/* Handball-Saisonform & letztes Ergebnis */}
         {renderSeasonFormCard()}
 
-        {/* Mein Spieler-Status (Fit / Verletzt / Abwesend – ruhig im persönlichen Bereich) */}
-        {roleProfile.isPlayer ? renderAvailabilityCard() : null}
-
         {/* Verknüpfte Kinder-Profile (inkl. Statusmeldung & schnellem Team-Wechsel) */}
         {me && me.guardianLinks.length > 0 ? (
           <Card>
@@ -2827,17 +2747,6 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     overflow: "hidden",
   },
-  statusAlertRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: spacing(2.5),
-  },
-  injuredBanner: {
-    backgroundColor: "rgba(239, 68, 68, 0.14)",
-    borderColor: "rgba(239, 68, 68, 0.45)",
-  },
-  injuredText: { color: "#fca5a5" },
   trainingHintBlock: { gap: spacing(0.5), paddingTop: spacing(0.5) },
   trainingHintTitle: { color: colors.text, fontSize: 13, fontWeight: "600" },
   deadlineMuted: { color: colors.textMuted, fontSize: 12, fontWeight: "600" },

@@ -23,7 +23,6 @@ import { ManagerOrgaCard } from "@/components/dashboard/manager-orga-card";
 import {
   ChildAvailabilityControl,
   PlayerAvailabilitySwitcher,
-  PlayerStatusDeviationBanner,
 } from "@/components/dashboard/player-availability-switcher";
 import { PlayerDutiesCard } from "@/components/dashboard/player-duties-card";
 import { PlayerSeasonFormCard } from "@/components/dashboard/player-season-form-card";
@@ -865,20 +864,21 @@ export default function DashboardPage() {
         }
       />
 
-      {/* Schnelle Profil-Vervollständigung (nur wenn unvollständig & nicht ausgeblendet) */}
-      <ProfileCompletionBanner />
-
-      {/* Abweichender Fitness-Status (nur sichtbar bei Verletzt / Abwesend mit 1-Klick „Wieder fit“) */}
+      {/* Spieler-Status ganz oben (Fit / Verletzt / Abwesend inkl. Details) */}
       {myMembership && roleProfile.isPlayer && (
-        <PlayerStatusDeviationBanner
+        <PlayerAvailabilitySwitcher
           teamId={activeTeam.teamId}
           membership={myMembership}
+          avatarUrl={me.user.image}
           upcomingEvents={events}
           isStaff={roleProfile.isStaff}
           onStatusSaved={handleAvailabilitySaved}
           onEventsDeclined={reloadEventsAndRoster}
         />
       )}
+
+      {/* Schnelle Profil-Vervollständigung (nur wenn unvollständig & nicht ausgeblendet) */}
+      <ProfileCompletionBanner />
 
       {/* Eltern-Hinweis bei fehlendem Notfallkontakt verknüpfter Kinder */}
       {childrenMissingEmergency.length > 0 && (
@@ -1476,19 +1476,6 @@ export default function DashboardPage() {
       {/* Handball-Saisonform & letztes Ergebnis (nur sichtbar, sobald mind. 1 Ergebnis vorliegt) */}
       {!loadingData && seasonSummary && (
         <PlayerSeasonFormCard summary={seasonSummary} />
-      )}
-
-      {/* Mein Spieler-Status (Fit / Verletzt / Abwesend – ruhig im persönlichen Bereich; Abweichungen stehen oben) */}
-      {myMembership && roleProfile.isPlayer && (
-        <PlayerAvailabilitySwitcher
-          teamId={activeTeam.teamId}
-          membership={myMembership}
-          avatarUrl={me.user.image}
-          upcomingEvents={events}
-          isStaff={roleProfile.isStaff}
-          onStatusSaved={handleAvailabilitySaved}
-          onEventsDeclined={reloadEventsAndRoster}
-        />
       )}
 
       {/* Eltern-Übersicht verknüpfter Kinder (inkl. Verletzungs-/Statusmeldung & Team-Wechsel) */}

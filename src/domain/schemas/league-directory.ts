@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { CompetitionPhaseType } from "./competition";
 import { TeamGenderSchema } from "./handball";
 import {
   LeagueProviderType,
@@ -33,6 +34,10 @@ export const LinkTeamToDirectorySchema = z.object({
     .string()
     .trim()
     .min(1, "Bitte wähle eine Mannschaft aus der Staffel aus."),
+  additionalLeagueGroupTeamIds: z
+    .array(z.string().trim().min(1))
+    .max(10)
+    .optional(),
   autoImportSchedule: z.boolean().default(true),
   seedGroupOpponents: z.boolean().default(true),
 });
@@ -72,12 +77,23 @@ export interface LeagueGroupDTO {
   teams: LeagueGroupTeamDTO[];
 }
 
+export interface LeagueDirectoryGroupedCompetitionDTO {
+  team: LeagueGroupTeamDTO;
+  group: Omit<LeagueGroupDTO, "teams">;
+  opponentCount: number;
+  phaseType: CompetitionPhaseType;
+  isRecommendedPrimary: boolean;
+}
+
 export interface LeagueDirectoryMatchSuggestionDTO {
   team: LeagueGroupTeamDTO;
   group: Omit<LeagueGroupDTO, "teams">;
   opponentCount: number;
   score: number;
   matchReason: string;
+  phaseType?: CompetitionPhaseType;
+  /** Weitere Saison-Wettbewerbe derselben Mannschaft (z. B. Vorrunde + Rückrunde + Pokal). */
+  groupedCompetitions?: LeagueDirectoryGroupedCompetitionDTO[];
 }
 
 export interface LeagueDirectoryFederationOptionDTO {
@@ -98,6 +114,8 @@ export interface LeagueDirectorySearchResponseDTO {
     groupCount: number;
   }>;
   suggestions: LeagueDirectoryMatchSuggestionDTO[];
+  /** Gesetzt, wenn genau eine eindeutige, hochkonfidente Mannschafts-Identität gefunden wurde. */
+  autoPreselectSuggestionId?: string | null;
   groups: LeagueGroupDTO[];
 }
 
@@ -117,4 +135,5 @@ export interface TeamLeagueLinkResultDTO {
   syncSummary: SyncRunSummaryDTO | null;
   syncWarning: string | null;
   seededOpponentsCount: number;
+  additionalLinkedCount?: number;
 }

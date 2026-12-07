@@ -1,5 +1,6 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  COMPETITION_STATUS_LABELS,
   computeHeadToHeadHint,
   formatGermanDate,
   formatGermanTime,
@@ -74,10 +75,14 @@ export default function TermineScreen() {
   const { activeTeam, activeMemberId } = useActiveTeam();
   const teamId = activeTeam?.teamId;
   const isStaff = isStaffMember(activeTeam);
+  const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<"events" | "table">(
     tabParam === "table" ? "table" : "events"
   );
   const [showPast, setShowPast] = useState(false);
+  const [selectedCompetitionId, setSelectedCompetitionId] = useState<
+    string | null
+  >(null);
   const [selectedRow, setSelectedRow] = useState<LeagueStandingRowDTO | null>(
     null
   );
@@ -95,9 +100,28 @@ export default function TermineScreen() {
   });
 
   const standingsQuery = useQuery({
-    queryKey: queryKeys.standings(teamId ?? "-"),
-    queryFn: () => api.getTeamStandings(teamId!),
+    queryKey: queryKeys.standings(teamId ?? "-", selectedCompetitionId),
+    queryFn: () =>
+      api.getTeamStandings(teamId!, { competitionId: selectedCompetitionId }),
     enabled: Boolean(teamId),
+  });
+
+  const competitionActionMutation = useMutation({
+    mutationFn: (vars: {
+      linkId: string;
+      action: "ACKNOWLEDGE" | "CONFIRM" | "DISMISS";
+    }) => api.updateTeamCompetition(teamId!, vars.linkId, vars.action),
+    onSuccess: async () => {
+      setSelectedCompetitionId(null);
+      if (teamId) {
+        await queryClient.invalidateQueries({
+          queryKey: ["teams", teamId, "standings"],
+        });
+        await queryClient.invalidateQueries({
+          queryKey: queryKeys.events(teamId),
+        });
+      }
+    },
   });
 
   if (!teamId) return <EmptyState text="Kein Team ausgewählt." />;
@@ -105,6 +129,9 @@ export default function TermineScreen() {
   if (query.isError && !query.data) return <ErrorState error={query.error} />;
 
   const standings = standingsQuery.data?.standings ?? null;
+  const tableCompetitions = (standings?.competitions ?? []).filter(
+    (c) => c.hasTable && c.status !== "DISMISSED" && c.status !== "PENDING_REVIEW"
+  );
   const showTableTab =
     isStaff || standings?.availability === "AVAILABLE";
   const effectiveTab =
@@ -302,15 +329,203 @@ export default function TermineScreen() {
           {standingsQuery.isPending && !standings ? (
             <Loading />
           ) : !standings || standings.rows.length === 0 ? (
-            <EmptyState
-              text={
-                standings?.availability === "NOT_APPLICABLE_YOUTH"
-                  ? "Im Kinderhandball führt der Verband bewusst keine offizielle Wertungstabelle."
-                  : "Noch keine offizielle Liga-Tabelle synchronisiert."
-              }
-            />
+            <>
+              {isStaff && standings?.recentAutoTransition ? (
+                <View style={styles.transitionBanner}>
+                  <Text style={styles.transitionTitle}>
+                    Neue Staffel automatisch erkannt
+                  </Text>
+                  <Text style={styles.transitionBody}>
+                    „{standings.recentAutoTransition.groupName}“ wurde
+                    automatisch eingerichtet. Stimmt das so?
+                  </Text>
+                  <View style={styles.transitionActions}>
+                    <Pressable
+                      onPress={() =>
+                        competitionActionMutation.mutate({
+                          linkId: standings.recentAutoTransition!.id,
+                          action: "ACKNOWLEDGE",
+                        })
+                      }
+                      style={styles.transitionPrimaryBtn}
+                    >
+                      <Text style={styles.transitionPrimaryText}>Passt so</Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() =>
+                        competitionActionMutation.mutate({
+                          linkId: standings.recentAutoTransition!.id,
+                          action: "DISMISS",
+                        })
+                      }
+                      style={styles.transitionGhostBtn}
+                    >
+                      <Text style={styles.transitionGhostText}>Rückgängig</Text>
+                    </Pressable>
+                  </View>
+                </View>
+              ) : null}
+
+              {isStaff &&
+                (standings?.pendingTransitions ?? []).map((pending) => (
+                  <View key={pending.id} style={styles.pendingBanner}>
+                    <Text style={styles.transitionTitle}>
+                      Neue Staffel bitte kurz prüfen
+                    </Text>
+                    <Text style={styles.transitionBody}>
+                      Gehört {standings?.teamName} zu „{pending.groupName}“?
+                    </Text>
+                    <View style={styles.transitionActions}>
+                      <Pressable
+                        onPress={() =>
+                          competitionActionMutation.mutate({
+                            linkId: pending.id,
+                            action: "CONFIRM",
+                          })
+                        }
+                        style={styles.transitionPrimaryBtn}
+                      >
+                        <Text style={styles.transitionPrimaryText}>
+                          Ja, übernehmen
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() =>
+                          competitionActionMutation.mutate({
+                            linkId: pending.id,
+                            action: "DISMISS",
+                          })
+                        }
+                        style={styles.transitionGhostBtn}
+                      >
+                        <Text style={styles.transitionGhostText}>
+                          Ignorieren
+                        </Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                ))}
+
+              <EmptyState
+                text={
+                  standings?.availability === "NOT_APPLICABLE_YOUTH"
+                    ? "Im Kinderhandball führt der Verband bewusst keine offizielle Wertungstabelle."
+                    : "Noch keine offizielle Liga-Tabelle synchronisiert."
+                }
+              />
+            </>
           ) : (
             <>
+              {isStaff && standings.recentAutoTransition ? (
+                <View style={styles.transitionBanner}>
+                  <Text style={styles.transitionTitle}>
+                    Neue Staffel automatisch erkannt
+                  </Text>
+                  <Text style={styles.transitionBody}>
+                    „{standings.recentAutoTransition.groupName}“ wurde
+                    automatisch eingerichtet. Stimmt das so?
+                  </Text>
+                  <View style={styles.transitionActions}>
+                    <Pressable
+                      onPress={() =>
+                        competitionActionMutation.mutate({
+                          linkId: standings.recentAutoTransition!.id,
+                          action: "ACKNOWLEDGE",
+                        })
+                      }
+                      style={styles.transitionPrimaryBtn}
+                    >
+                      <Text style={styles.transitionPrimaryText}>Passt so</Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() =>
+                        competitionActionMutation.mutate({
+                          linkId: standings.recentAutoTransition!.id,
+                          action: "DISMISS",
+                        })
+                      }
+                      style={styles.transitionGhostBtn}
+                    >
+                      <Text style={styles.transitionGhostText}>Rückgängig</Text>
+                    </Pressable>
+                  </View>
+                </View>
+              ) : null}
+
+              {isStaff &&
+                (standings.pendingTransitions ?? []).map((pending) => (
+                  <View key={pending.id} style={styles.pendingBanner}>
+                    <Text style={styles.transitionTitle}>
+                      Neue Staffel bitte kurz prüfen
+                    </Text>
+                    <Text style={styles.transitionBody}>
+                      Gehört {standings.teamName} zu „{pending.groupName}“?
+                    </Text>
+                    <View style={styles.transitionActions}>
+                      <Pressable
+                        onPress={() =>
+                          competitionActionMutation.mutate({
+                            linkId: pending.id,
+                            action: "CONFIRM",
+                          })
+                        }
+                        style={styles.transitionPrimaryBtn}
+                      >
+                        <Text style={styles.transitionPrimaryText}>
+                          Ja, übernehmen
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() =>
+                          competitionActionMutation.mutate({
+                            linkId: pending.id,
+                            action: "DISMISS",
+                          })
+                        }
+                        style={styles.transitionGhostBtn}
+                      >
+                        <Text style={styles.transitionGhostText}>
+                          Ignorieren
+                        </Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                ))}
+
+              {tableCompetitions.length >= 2 ? (
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.compSwitcherRow}
+                >
+                  {tableCompetitions.map((comp) => {
+                    const isSelected =
+                      comp.id ===
+                      (selectedCompetitionId ?? standings.activeCompetitionId);
+                    return (
+                      <Pressable
+                        key={comp.id}
+                        onPress={() => setSelectedCompetitionId(comp.id)}
+                        style={[
+                          styles.compPill,
+                          isSelected && styles.compPillActive,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.compPillText,
+                            isSelected && styles.compPillTextActive,
+                          ]}
+                        >
+                          {comp.groupName} (
+                          {COMPETITION_STATUS_LABELS[comp.status]})
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+              ) : null}
+
               <Card>
                 <View style={styles.standingsSummaryRow}>
                   <View style={styles.standingsRankBox}>
@@ -810,4 +1025,85 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceAlt,
   },
   modalCloseText: { color: colors.text, fontSize: 14, fontWeight: "700" },
+  transitionBanner: {
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: "rgba(217, 93, 36, 0.35)",
+    backgroundColor: "rgba(217, 93, 36, 0.1)",
+    padding: spacing(3.5),
+    gap: spacing(2),
+  },
+  pendingBanner: {
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: "rgba(245, 158, 11, 0.35)",
+    backgroundColor: "rgba(245, 158, 11, 0.1)",
+    padding: spacing(3.5),
+    gap: spacing(2),
+  },
+  transitionTitle: {
+    color: colors.text,
+    fontSize: 13,
+    fontWeight: "700",
+  },
+  transitionBody: {
+    color: colors.textMuted,
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  transitionActions: {
+    flexDirection: "row",
+    gap: spacing(2),
+    flexWrap: "wrap",
+  },
+  transitionPrimaryBtn: {
+    backgroundColor: colors.primary,
+    paddingHorizontal: spacing(3),
+    paddingVertical: spacing(1.75),
+    borderRadius: radius.sm,
+  },
+  transitionPrimaryText: {
+    color: "#ffffff",
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  transitionGhostBtn: {
+    backgroundColor: colors.surfaceAlt,
+    paddingHorizontal: spacing(3),
+    paddingVertical: spacing(1.75),
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  transitionGhostText: {
+    color: colors.text,
+    fontSize: 12,
+    fontWeight: "600",
+  },
+  compSwitcherRow: {
+    flexDirection: "row",
+    gap: spacing(2),
+    paddingBottom: spacing(1),
+  },
+  compPill: {
+    paddingHorizontal: spacing(3),
+    paddingVertical: spacing(1.75),
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+  compPillActive: {
+    borderColor: colors.primary,
+    backgroundColor: "rgba(217, 93, 36, 0.14)",
+  },
+  compPillText: {
+    color: colors.textMuted,
+    fontSize: 12,
+    fontWeight: "600",
+  },
+  compPillTextActive: {
+    color: colors.primary,
+    fontWeight: "700",
+  },
 });

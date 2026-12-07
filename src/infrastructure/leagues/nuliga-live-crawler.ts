@@ -68,7 +68,7 @@ function anchors(
 /** Sammel-/Verwaltungsseiten ohne eigenen regulären Staffel-Spielbetrieb. */
 const JUNK_GROUP = /^(\.|\d{1,2}\.\d{1,2}\.\d{4})$/;
 const JUNK_GROUP_PREFIX = /^(Nachmeldungen|Teilnehmer|Final4)\b/i;
-const JUNK_GROUP_PART = /\bMeldungen\b|Five-a-[Ss]ide|^Bremen-Pokal/i;
+const JUNK_GROUP_PART = /\bMeldungen\b|Five-a-[Ss]ide/i;
 const REGION_ONLY = /^[A-ZÄÖÜ]{2,4}(-[A-ZÄÖÜ]{2,4})+$/;
 
 export function isImportableGroupName(name: string): boolean {
@@ -245,9 +245,10 @@ export function parseSubChampionshipLinks(
     }
     if (!championship) continue;
 
-    // Keine Pokal-/Freundschafts-/Quali-/Beach-Meisterschaften als reguläre Liga crawlen
+    // Pokal/Cup wird bewusst MITgecrawlt (als eigener CUP-Wettbewerb ohne Tabellen-Override).
+    // Nur Freundschafts-, Beach- und Turnierseiten ohne regulären Spielbetrieb bleiben außen vor.
     if (
-      /\b(pokal|cup|quali|relegation|freundschaft|beach|turnier)\b/i.test(
+      /\b(freundschaft|beach|turnier)\b/i.test(
         `${championship} ${link.text}`
       )
     ) {

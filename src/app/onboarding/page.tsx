@@ -166,6 +166,7 @@ export default function OnboardingPage() {
   const [selectedLeague, setSelectedLeague] = useState<LeagueDTO | null>(null);
   const [selectedHvnbTeam, setSelectedHvnbTeam] =
     useState<SelectedHvnbTeam | null>(null);
+  const [didClearAutoMatch, setDidClearAutoMatch] = useState(false);
   const [autoImportSchedule, setAutoImportSchedule] = useState(true);
   const [seedGroupOpponents, setSeedGroupOpponents] = useState(true);
 
@@ -371,6 +372,9 @@ export default function OnboardingPage() {
           usesResin,
           leagueId: resolvedLeagueId,
           leagueGroupTeamId: selectedHvnbTeam?.team.id ?? undefined,
+          additionalLeagueGroupTeamIds:
+            selectedHvnbTeam?.additionalLeagueGroupTeamIds,
+          autoCompetitionSync: true,
           autoImportSchedule,
           seedGroupOpponents,
           creatorFirstName: creatorFirstName.trim(),
@@ -1134,10 +1138,12 @@ export default function OnboardingPage() {
               {/* SCHRITT 3: Mehrstufige Liga-Auswahl, direkte HVNB-Zuordnung & Zusammenfassung */}
               {step === 3 && (
                 <div className="space-y-5">
-                  {/* Sofort-Vorschlag: HVNB-Treffer anhand des Vereinsnamens */}
+                  {/* Sofort-Vorschlag: Verbands-Treffer anhand des Vereinsnamens (eindeutiger Treffer wird automatisch vorausgewählt) */}
                   {!selectedHvnbTeam && (
                     <HvnbTeamPicker
                       suggestionsOnly
+                      autoSelectBestMatch={!didClearAutoMatch}
+                      showAutoSyncReassurance
                       clubName={clubName}
                       seasonName={selectedSeason?.name}
                       ageGroup={ageGroup}
@@ -1182,6 +1188,9 @@ export default function OnboardingPage() {
                       leagueId={selectedLeague?.id ?? null}
                       selected={selectedHvnbTeam}
                       onSelect={(selection) => {
+                        if (selection === null) {
+                          setDidClearAutoMatch(true);
+                        }
                         setSelectedHvnbTeam(selection);
                         setError(null);
                       }}

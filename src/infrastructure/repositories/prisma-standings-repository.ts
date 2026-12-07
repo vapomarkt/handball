@@ -178,7 +178,8 @@ export class PrismaStandingsRepository implements StandingsRepository {
   }
 
   async findTeamStandingsContext(
-    teamId: string
+    teamId: string,
+    options?: { competitionId?: string | null }
   ): Promise<TeamStandingsContextRecord | null> {
     const team = await prisma.team.findUnique({
       where: { id: teamId },
@@ -195,10 +196,24 @@ export class PrismaStandingsRepository implements StandingsRepository {
             },
           },
         },
+        competitionLinks: {
+          where: { status: { not: "DISMISSED" } },
+          orderBy: [{ role: "asc" }, { linkedAt: "desc" }],
+          include: {
+            leagueGroup: {
+              include: {
+                standings: {
+                  orderBy: { position: "asc" },
+                },
+              },
+            },
+            leagueGroupTeam: true,
+          },
+        },
         leagueImportSources: {
           orderBy: [{ isEnabled: "desc" }, { updatedAt: "desc" }],
-          take: 1,
           select: {
+            leagueGroupTeamId: true,
             teamNameMatch: true,
             lastSyncStatus: true,
             lastSyncError: true,
@@ -224,9 +239,30 @@ export class PrismaStandingsRepository implements StandingsRepository {
 
     if (!team) return null;
 
-    const primarySource = team.leagueImportSources[0] ?? null;
-    const groupTeam = team.leagueGroupTeam;
-    const group = groupTeam?.leagueGroup ?? null;
+    const requestedCompetitionId = options?.competitionId?.trim() || null;
+    const activeLinks = team.competitionLinks.filter(
+      (l) => l.status !== "PENDING_REVIEW" && l.status !== "DISMISSED"
+    );
+
+    const selectedLink =
+      (requestedCompetitionId
+        ? activeLinks.find((l) => l.id === requestedCompetitionId)
+        : null) ??
+      activeLinks.find((l) => l.role === "PRIMARY") ??
+      activeLinks.find((l) => l.phaseType !== "CUP") ??
+      null;
+
+    const groupTeam = selectedLink?.leagueGroupTeam ?? team.leagueGroupTeam;
+    const group = selectedLink?.leagueGroup ?? team.leagueGroupTeam?.leagueGroup ?? null;
+
+    const matchingSource =
+      (groupTeam
+        ? team.leagueImportSources.find(
+            (s) => s.leagueGroupTeamId === groupTeam.id
+          )
+        : null) ??
+      team.leagueImportSources[0] ??
+      null;
 
     return {
       teamId: team.id,
@@ -237,7 +273,36 @@ export class PrismaStandingsRepository implements StandingsRepository {
       ageGroup: team.ageGroup,
       leagueName: team.leagueName,
       showStandings: team.showStandings,
+      autoCompetitionSync: team.autoCompetitionSync,
       standingsZoneConfig: parseZoneConfig(team.standingsZoneConfig),
+      activeCompetitionId: selectedLink?.id ?? null,
+      competitions: team.competitionLinks.map((l) => ({
+        id: l.id,
+        teamId: l.teamId,
+        leagueGroupTeamId: l.leagueGroupTeamId,
+        leagueGroupId: l.leagueGroupId,
+        groupName: l.leagueGroup.name,
+        regionName: l.leagueGroup.regionName,
+        federationCode: l.leagueGroup.federationCode,
+        seasonName: l.leagueGroup.seasonName,
+        officialTeamName: l.leagueGroupTeam.name,
+        role: l.role,
+        status: l.status,
+        phaseType: l.phaseType,
+        origin: l.origin,
+        isManualPrimary: l.isManualPrimary,
+        hasTable: l.phaseType !== "CUP",
+        standingsStatus: l.leagueGroup.standingsStatus,
+        matchConfidence: l.matchConfidence,
+        firstMatchAt: l.firstMatchAt ? l.firstMatchAt.toISOString() : null,
+        lastMatchAt: l.lastMatchAt ? l.lastMatchAt.toISOString() : null,
+        linkedAt: l.linkedAt.toISOString(),
+        promotedAt: l.promotedAt ? l.promotedAt.toISOString() : null,
+        archivedAt: l.archivedAt ? l.archivedAt.toISOString() : null,
+        acknowledgedByStaffAt: l.acknowledgedByStaffAt
+          ? l.acknowledgedByStaffAt.toISOString()
+          : null,
+      })),
       leagueGroupTeam:
         groupTeam && group
           ? {
@@ -260,14 +325,15 @@ export class PrismaStandingsRepository implements StandingsRepository {
               },
             }
           : null,
-      teamNameMatchHint: primarySource?.teamNameMatch ?? null,
-      primarySourceStatus: primarySource?.lastSyncStatus ?? null,
-      primarySourceError: primarySource?.lastSyncError ?? null,
+      teamNameMatchHint: matchingSource?.teamNameMatch ?? null,
+      primarySourceStatus: matchingSource?.lastSyncStatus ?? null,
+      primarySourceError: matchingSource?.lastSyncError ?? null,
       rows: group ? group.standings.map(mapStandingRow) : [],
       matches: team.events
         .filter((e) => e.matchDetails !== null)
         .map((e) => ({
           eventId: e.id,
+          leagueGroupId: e.leagueGroupId ?? null,
           startAt: e.startAt,
           isCancelled: e.isCancelled,
           opponentName: e.matchDetails!.opponentName,
@@ -284,6 +350,7 @@ export class PrismaStandingsRepository implements StandingsRepository {
     input: {
       showStandings?: boolean;
       standingsZoneConfig?: StandingsZoneConfig | null;
+      autoCompetitionSync?: boolean;
     }
   ): Promise<void> {
     await prisma.team.update({
@@ -299,6 +366,9 @@ export class PrismaStandingsRepository implements StandingsRepository {
                   ? Prisma.DbNull
                   : (input.standingsZoneConfig as Prisma.InputJsonValue),
             }
+          : {}),
+        ...(input.autoCompetitionSync !== undefined
+          ? { autoCompetitionSync: input.autoCompetitionSync }
           : {}),
       },
     });

@@ -401,6 +401,7 @@ export class PrismaLeagueSyncRepository implements LeagueSyncRepository {
     clubId: string;
     teamId: string;
     externalId: string;
+    leagueGroupId?: string | null;
     title: string;
     startAt: Date;
     endAt: Date | null;
@@ -425,6 +426,7 @@ export class PrismaLeagueSyncRepository implements LeagueSyncRepository {
         teamId: input.teamId,
         type: "MATCH",
         externalId: input.externalId,
+        leagueGroupId: input.leagueGroupId ?? null,
         title: input.title,
         startAt: input.startAt,
         endAt: input.endAt,
@@ -462,6 +464,7 @@ export class PrismaLeagueSyncRepository implements LeagueSyncRepository {
 
   async updateSyncedMatchSchedulePreservingLocal(input: {
     eventId: string;
+    leagueGroupId?: string | null;
     title: string;
     startAt: Date;
     endAt: Date | null;
@@ -497,6 +500,9 @@ export class PrismaLeagueSyncRepository implements LeagueSyncRepository {
           startAt: input.startAt,
           endAt: input.endAt,
           ...(input.venueId !== null ? { venueId: input.venueId } : {}),
+          ...(input.leagueGroupId !== undefined && input.leagueGroupId !== null
+            ? { leagueGroupId: input.leagueGroupId }
+            : {}),
           isCancelled: input.isCancelled,
         },
       }),

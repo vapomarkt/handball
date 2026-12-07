@@ -357,14 +357,53 @@ export async function startPgBossWorker(): Promise<PgBoss> {
       for (const job of jobs) {
         const fedCode = job.data?.federationCode;
         if (!fedCode) continue;
+
+        let seasonName = job.data?.seasonName;
+        if (!seasonName) {
+          const defaultSeason = await prisma.seasonCatalog.findFirst({
+            where: { isActive: true },
+            orderBy: [{ isDefault: "desc" }, { sortOrder: "asc" }],
+            select: { name: true },
+          });
+          seasonName = defaultSeason?.name ?? "2026/27";
+        }
+
         const result = await importNuligaFederationLive(prisma, fedCode, {
-          seasonName: job.data?.seasonName ?? "2026/27",
+          seasonName,
           delayMs: 150,
         });
         console.log(
           `[pg-boss] Verzeichnis ${result.countryCode}/${result.federationCode} (${result.status}): ` +
             `${result.groups} Staffeln, ${result.teams} Mannschaften, ${result.failures.length} Fehler.`
         );
+
+        // Automatischer Phasenübergang & Erst-Verknüpfung für alle Teams dieses Verbands
+        if (!result.safetyGuardTriggered) {
+          try {
+            const reconcile =
+              await services.competitionTransition.reconcileFederationSeason(
+                result.federationCode,
+                result.seasonName
+              );
+            if (
+              reconcile.autoLinkedCount > 0 ||
+              reconcile.pendingReviewCount > 0 ||
+              reconcile.promotedCount > 0
+            ) {
+              console.log(
+                `[pg-boss] Auto-Wettbewerbsabgleich ${result.federationCode} (${result.seasonName}): ` +
+                  `${reconcile.teamsChecked} Teams geprüft, ${reconcile.autoLinkedCount} auto-verknüpft, ` +
+                  `${reconcile.promotedCount} umgestellt, ${reconcile.pendingReviewCount} zur Prüfung, ` +
+                  `${reconcile.notificationsSent} Staff-Pushes gesendet.`
+              );
+            }
+          } catch (err) {
+            console.warn(
+              `[pg-boss] Auto-Wettbewerbsabgleich ${result.federationCode} fehlgeschlagen:`,
+              err instanceof Error ? err.message : err
+            );
+          }
+        }
       }
     }
   );
@@ -376,19 +415,32 @@ export async function startPgBossWorker(): Promise<PgBoss> {
   });
   await boss.work(HVNB_DIRECTORY_SYNC_QUEUE, async () => {
     const federations = getNuligaFederations();
-    for (let idx = 0; idx < federations.length; idx++) {
-      const fed = federations[idx];
-      await boss.send(
-        DIRECTORY_SYNC_FEDERATION_QUEUE,
-        { federationCode: fed.federationCode, seasonName: "2026/27" },
-        {
-          startAfter: idx * 10 * 60, // 10 Minuten Versatz pro Verband
-          singletonKey: `dir-sync-${fed.federationCode}`,
-        }
-      );
+    const activeSeasons = await prisma.seasonCatalog.findMany({
+      where: { isActive: true },
+      orderBy: [{ isDefault: "desc" }, { sortOrder: "asc" }],
+      select: { name: true },
+    });
+    const seasonNames =
+      activeSeasons.length > 0
+        ? activeSeasons.map((s) => s.name)
+        : ["2026/27"];
+
+    let jobIndex = 0;
+    for (const seasonName of seasonNames) {
+      for (const fed of federations) {
+        await boss.send(
+          DIRECTORY_SYNC_FEDERATION_QUEUE,
+          { federationCode: fed.federationCode, seasonName },
+          {
+            startAfter: jobIndex * 10 * 60, // 10 Minuten Versatz pro Job
+            singletonKey: `dir-sync-${fed.federationCode}-${seasonName}`,
+          }
+        );
+        jobIndex += 1;
+      }
     }
     console.log(
-      `[pg-boss] Nächtlicher Verzeichnis-Sync für ${federations.length} nuLiga-Verbände gestaffelt eingereiht.`
+      `[pg-boss] Nächtlicher Verzeichnis-Sync für ${federations.length} nuLiga-Verbände × ${seasonNames.length} Saison(s) eingereiht.`
     );
   });
 

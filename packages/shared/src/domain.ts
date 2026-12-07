@@ -42,6 +42,7 @@ export {
 export * from "../../../src/domain/schemas/calendar";
 export * from "../../../src/domain/services/matomo-analytics";
 export * from "../../../src/domain/services/availability-helpers";
+export * from "../../../src/domain/schemas/competition";
 export * from "../../../src/domain/schemas/standings";
 export {
   computeHeadToHeadHint,

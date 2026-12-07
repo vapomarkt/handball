@@ -1,3 +1,4 @@
+import type { TeamCompetitionRepository } from "../adapters/competition-repository";
 import { LeagueProviderRegistry } from "../adapters/league-data-provider";
 import { LeagueDirectoryRepository } from "../adapters/league-directory-repository";
 import {
@@ -9,6 +10,7 @@ import { TeamRepository } from "../adapters/repositories";
 import { getFederationConfig } from "../data/federation-registry";
 import { DomainError } from "../errors";
 import { canManageEvents, ViewerContext } from "../policies/rbac";
+import type { TeamCompetitionLinkOrigin } from "../schemas/competition";
 import {
   isDirectoryManagedProvider,
   isNuligaProvider,
@@ -16,6 +18,7 @@ import {
 } from "../schemas/league";
 import {
   LeagueDirectoryFederationOptionDTO,
+  LeagueDirectoryGroupedCompetitionDTO,
   LeagueDirectoryMatchSuggestionDTO,
   LeagueDirectorySearchQuerySchema,
   LeagueDirectorySearchResponseDTO,
@@ -23,6 +26,15 @@ import {
   LinkTeamToDirectorySchema,
   TeamLeagueLinkResultDTO,
 } from "../schemas/league-directory";
+import {
+  buildDirectoryTeamIdentityKey,
+  parseOfficialTeamIdentity,
+} from "./competition-identity";
+import {
+  classifyCompetitionPhase,
+  getCompetitionPhaseRank,
+} from "./competition-phase";
+import type { CompetitionTransitionService } from "./competition-transition-service";
 import { LeagueSyncService } from "./league-sync-service";
 import { resolveNuligaTeamFeed } from "./nuliga-feed-resolver";
 import type { StandingsSyncPort } from "./standings-service";
@@ -143,7 +155,9 @@ export class LeagueDirectoryService {
     private readonly fetchText?: FetchTextFn,
     private readonly clubLogoAutoImporter?: ClubLogoAutoImporter,
     private readonly providerRegistry?: LeagueProviderRegistry,
-    private readonly standingsSync?: StandingsSyncPort
+    private readonly standingsSync?: StandingsSyncPort,
+    private readonly competitionRepo?: TeamCompetitionRepository,
+    private readonly competitionTransition?: CompetitionTransitionService
   ) {}
 
   async search(rawQuery: unknown): Promise<LeagueDirectorySearchResponseDTO> {
@@ -222,11 +236,22 @@ export class LeagueDirectoryService {
         return a.name.localeCompare(b.name, "de");
       });
 
-    // Auto-Suggest anhand des Vereinsnamens über alle passenden Gruppen
-    const suggestions: LeagueDirectoryMatchSuggestionDTO[] = [];
+    // Auto-Suggest anhand des Vereinsnamens über alle passenden Gruppen,
+    // gebündelt nach realer Mannschafts-Identität (z. B. Vorrunde + Rückrunde + Pokal gemeinsam)
+    const rawMatches: Array<{
+      identityKey: string;
+      team: LeagueGroupDTO["teams"][number];
+      group: Omit<LeagueGroupDTO, "teams">;
+      opponentCount: number;
+      score: number;
+      matchReason: string;
+      phaseType: ReturnType<typeof classifyCompetitionPhase>;
+    }> = [];
+
     if (query.clubName && query.clubName.trim().length >= 2) {
       for (const group of allGroups) {
         const { teams: groupTeams, ...groupMeta } = group;
+        const phaseType = classifyCompetitionPhase(group.name);
         for (const team of groupTeams) {
           const { score, reason } = computeClubMatchScore(
             query.clubName,
@@ -234,18 +259,84 @@ export class LeagueDirectoryService {
             team.clubName
           );
           if (score >= 55) {
-            suggestions.push({
+            rawMatches.push({
+              identityKey: buildDirectoryTeamIdentityKey({
+                federationCode: group.federationCode,
+                seasonName: group.seasonName,
+                ageGroup: group.ageGroup,
+                gender: group.gender,
+                officialTeamName: team.name,
+                clubName: team.clubName,
+                externalClubId: team.externalClubId,
+              }),
               team,
               group: groupMeta,
               opponentCount: Math.max(0, groupTeams.length - 1),
               score: score + (team.hasIcalFeed ? 5 : 0),
               matchReason: reason,
+              phaseType,
             });
           }
         }
       }
-      suggestions.sort((a, b) => b.score - a.score);
     }
+
+    const groupedByIdentity = new Map<string, typeof rawMatches>();
+    for (const item of rawMatches) {
+      const list = groupedByIdentity.get(item.identityKey);
+      if (list) {
+        list.push(item);
+      } else {
+        groupedByIdentity.set(item.identityKey, [item]);
+      }
+    }
+
+    const suggestions: LeagueDirectoryMatchSuggestionDTO[] = [];
+    for (const items of groupedByIdentity.values()) {
+      // Höchste Liga-Phase als empfohlene Hauptstaffel zuerst (keine Pokale als Primary, wenn Liga da ist)
+      items.sort((a, b) => {
+        const aIsCup = a.phaseType === "CUP" ? 1 : 0;
+        const bIsCup = b.phaseType === "CUP" ? 1 : 0;
+        if (aIsCup !== bIsCup) return aIsCup - bIsCup;
+        const phaseDiff =
+          getCompetitionPhaseRank(b.phaseType) -
+          getCompetitionPhaseRank(a.phaseType);
+        if (phaseDiff !== 0) return phaseDiff;
+        return b.score - a.score;
+      });
+
+      const primary = items[0];
+      const bestScore = Math.max(...items.map((i) => i.score));
+      const groupedCompetitions: LeagueDirectoryGroupedCompetitionDTO[] =
+        items.map((item, idx) => ({
+          team: item.team,
+          group: item.group,
+          opponentCount: item.opponentCount,
+          phaseType: item.phaseType,
+          isRecommendedPrimary: idx === 0,
+        }));
+
+      suggestions.push({
+        team: primary.team,
+        group: primary.group,
+        opponentCount: primary.opponentCount,
+        score: bestScore,
+        matchReason: primary.matchReason,
+        phaseType: primary.phaseType,
+        ...(groupedCompetitions.length > 1 ? { groupedCompetitions } : {}),
+      });
+    }
+    suggestions.sort((a, b) => b.score - a.score);
+
+    // Eindeutiger, hochkonfidenter Treffer -> direkt im Onboarding vorauswählbar!
+    const topSuggestion = suggestions[0] ?? null;
+    const secondSuggestion = suggestions[1] ?? null;
+    const autoPreselectSuggestionId =
+      topSuggestion &&
+      topSuggestion.score >= 90 &&
+      (!secondSuggestion || topSuggestion.score - secondSuggestion.score >= 15)
+        ? topSuggestion.team.id
+        : null;
 
     // Gruppen nach Region & Suchbegriff filtern
     const normalizedQ = normalizeClubText(query.q ?? "");
@@ -275,6 +366,7 @@ export class LeagueDirectoryService {
       federations,
       regions,
       suggestions: suggestions.slice(0, 6),
+      autoPreselectSuggestionId,
       groups,
     };
   }
@@ -302,19 +394,28 @@ export class LeagueDirectoryService {
       );
     }
 
-    return this.linkTeamInternal(team.clubId, team.id, parsed.data);
+    return this.linkTeamInternal(team.clubId, team.id, {
+      ...parsed.data,
+      origin: "MANUAL",
+    });
   }
 
   /**
-   * Interne Verknüpfung für Onboarding & ClubService (wenn der Ersteller bereits autorisiert ist).
+   * Interne Verknüpfung für Onboarding, ClubService & Auto-Transition.
+   * Unterstützt 1:N-Mehrwettbewerbe (z. B. Vorrunde + Rückrunde + Pokal) ohne
+   * alte Importquellen oder historische Spiele anderer Saisonphasen zu löschen.
    */
   async linkTeamInternal(
     clubId: string,
     teamId: string,
     input: {
       leagueGroupTeamId: string;
+      additionalLeagueGroupTeamIds?: string[];
       autoImportSchedule: boolean;
       seedGroupOpponents: boolean;
+      origin?: TeamCompetitionLinkOrigin;
+      matchConfidence?: number | null;
+      skipReevaluate?: boolean;
     }
   ): Promise<TeamLeagueLinkResultDTO> {
     const groupTeam = await this.directory.findGroupTeamById(
@@ -329,6 +430,12 @@ export class LeagueDirectoryService {
     const resolvedProvider: LeagueProviderType = groupTeam.group.externalProvider;
     const providerAdapter = this.providerRegistry?.get(resolvedProvider) ?? null;
     const displayLeagueName = `${groupTeam.group.name} (${groupTeam.group.federationCode})`;
+    const phaseType = classifyCompetitionPhase(groupTeam.group.name);
+    const parsedIdentity = parseOfficialTeamIdentity(
+      groupTeam.name,
+      groupTeam.clubName
+    );
+    const origin: TeamCompetitionLinkOrigin = input.origin ?? "MANUAL";
 
     // Feed-URL best-effort live auflösen (z. B. nuLiga Webcal)
     let feedUrl = groupTeam.icalUrl;
@@ -354,20 +461,63 @@ export class LeagueDirectoryService {
       }
     }
 
-    await this.teams.update(teamId, {
-      leagueId: groupTeam.group.leagueId ?? undefined,
-      leagueName: displayLeagueName,
-      leagueGroupTeamId: groupTeam.id,
-    });
+    // Bestätigte Verbands-Identität für künftige automatische Phasenübergänge speichern
+    const identityUpdate = {
+      directoryFederationCode: groupTeam.group.federationCode,
+      directoryRegionCode: groupTeam.group.regionCode,
+      directoryExternalClubId: groupTeam.externalClubId ?? undefined,
+      directoryClubName: parsedIdentity.baseClubName,
+      directoryTeamOrdinal: parsedIdentity.ordinal,
+      directoryOutOfCompetition: parsedIdentity.isOutOfCompetition,
+    };
 
-    // Bestehende Verzeichnis-Quelle für dieses Team aktualisieren oder neu anlegen
+    if (this.competitionRepo) {
+      await this.competitionRepo.updateTeamDirectoryIdentity(
+        teamId,
+        identityUpdate
+      );
+
+      // 1:N TeamCompetitionLink anlegen/aktualisieren
+      const isAutoOrigin =
+        origin === "AUTO_DISCOVERY" || origin === "AUTO_TRANSITION";
+      await this.competitionRepo.upsertLink({
+        clubId,
+        teamId,
+        leagueGroupTeamId: groupTeam.id,
+        leagueGroupId: groupTeam.group.id,
+        role: phaseType === "CUP" ? "SECONDARY" : "PRIMARY",
+        status: "ACTIVE",
+        phaseType,
+        origin,
+        matchConfidence: input.matchConfidence ?? 100,
+        acknowledgedByStaffAt: isAutoOrigin ? null : new Date(),
+      });
+    } else {
+      await this.teams.update(teamId, {
+        leagueId: groupTeam.group.leagueId ?? undefined,
+        leagueName: displayLeagueName,
+        leagueGroupTeamId: groupTeam.id,
+        ...identityUpdate,
+      });
+    }
+
+    // Legacy-Projektion sofort setzen, falls noch kein Primary-Link gesetzt war oder keine Transition-Engine aktiv
+    if (!this.competitionTransition) {
+      await this.teams.update(teamId, {
+        leagueId: groupTeam.group.leagueId ?? undefined,
+        leagueName: displayLeagueName,
+        leagueGroupTeamId: groupTeam.id,
+        ...identityUpdate,
+      });
+    }
+
+    // Nur die Importquelle DIESER spezifischen Staffel aktualisieren – Quellen anderer Phasen (Vorrunde/Pokal) bleiben erhalten!
     const existingSources = await this.leagueSyncRepo.listSourcesByTeam(teamId);
-    const existingDirectorySource = existingSources.find(
-      (s) => isDirectoryManagedProvider(s.provider) || s.leagueGroupTeamId !== null
+    const sameCompetitionSource = existingSources.find(
+      (s) => s.leagueGroupTeamId === groupTeam.id
     );
-
-    if (existingDirectorySource) {
-      await this.leagueSyncRepo.deleteSource(existingDirectorySource.id);
+    if (sameCompetitionSource) {
+      await this.leagueSyncRepo.deleteSource(sameCompetitionSource.id);
     }
 
     const canSyncDirectlyWithoutIcal =
@@ -418,7 +568,7 @@ export class LeagueDirectoryService {
     }
 
     let seededOpponentsCount = 0;
-    if (input.seedGroupOpponents && this.scouting) {
+    if (input.seedGroupOpponents && this.scouting && phaseType !== "CUP") {
       const existingOpponents = await this.scouting.listOpponentsByTeam(
         teamId,
         false
@@ -450,7 +600,7 @@ export class LeagueDirectoryService {
       }
     }
 
-    if (this.standingsSync && !syncSummary) {
+    if (this.standingsSync && !syncSummary && phaseType !== "CUP") {
       try {
         await this.standingsSync.syncGroupStandings(groupTeam.group.id, {
           bestEffort: true,
@@ -472,6 +622,33 @@ export class LeagueDirectoryService {
       }
     }
 
+    // Weitere gebündelte Saison-Wettbewerbe (z. B. abgeschlossene Vorrunde + Pokal im Onboarding) mitverknüpfen
+    let additionalLinkedCount = 0;
+    const extras = (input.additionalLeagueGroupTeamIds ?? []).filter(
+      (id) => id !== input.leagueGroupTeamId
+    );
+    for (const extraId of extras) {
+      try {
+        await this.linkTeamInternal(clubId, teamId, {
+          leagueGroupTeamId: extraId,
+          autoImportSchedule: input.autoImportSchedule,
+          seedGroupOpponents: input.seedGroupOpponents,
+          origin,
+          skipReevaluate: true,
+        });
+        additionalLinkedCount += 1;
+      } catch {
+        // Best effort für Zusatzwettbewerbe
+      }
+    }
+
+    // Rollen (PRIMARY / UPCOMING / ARCHIVED / CUP) und Team-Projektion sauber neu berechnen
+    if (this.competitionTransition && !input.skipReevaluate) {
+      await this.competitionTransition.reevaluateTeamPrimaryCompetition(teamId, {
+        notifyOnAutoPromotion: false,
+      });
+    }
+
     return {
       teamId,
       leagueId: groupTeam.group.leagueId,
@@ -488,6 +665,7 @@ export class LeagueDirectoryService {
       syncSummary,
       syncWarning,
       seededOpponentsCount,
+      ...(additionalLinkedCount > 0 ? { additionalLinkedCount } : {}),
     };
   }
 
@@ -506,6 +684,13 @@ export class LeagueDirectoryService {
     }
 
     await this.teams.update(teamId, { leagueGroupTeamId: null });
+
+    if (this.competitionRepo) {
+      const links = await this.competitionRepo.listByTeam(teamId);
+      for (const link of links) {
+        await this.competitionRepo.deleteLink(link.id);
+      }
+    }
 
     const sources = await this.leagueSyncRepo.listSourcesByTeam(teamId);
     for (const src of sources) {

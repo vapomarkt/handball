@@ -83,6 +83,13 @@ export interface TeamRepository {
     leagueId?: string | null;
     leagueName?: string | null;
     leagueGroupTeamId?: string | null;
+    autoCompetitionSync?: boolean;
+    directoryFederationCode?: string | null;
+    directoryRegionCode?: string | null;
+    directoryExternalClubId?: string | null;
+    directoryClubName?: string | null;
+    directoryTeamOrdinal?: number;
+    directoryOutOfCompetition?: boolean;
   }): Promise<TeamRecord>;
   update(
     teamId: string,
@@ -95,6 +102,13 @@ export interface TeamRepository {
       leagueId?: string | null;
       leagueName?: string | null;
       leagueGroupTeamId?: string | null;
+      autoCompetitionSync?: boolean;
+      directoryFederationCode?: string | null;
+      directoryRegionCode?: string | null;
+      directoryExternalClubId?: string | null;
+      directoryClubName?: string | null;
+      directoryTeamOrdinal?: number;
+      directoryOutOfCompetition?: boolean;
     }
   ): Promise<TeamRecord>;
 }

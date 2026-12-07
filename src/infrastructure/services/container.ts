@@ -6,6 +6,7 @@ import { CarpoolService } from "@/domain/services/carpool-service";
 import { CashboxService } from "@/domain/services/cashbox-service";
 import { ClubService } from "@/domain/services/club-service";
 import { CommunityService } from "@/domain/services/community-service";
+import { CompetitionTransitionService } from "@/domain/services/competition-transition-service";
 import { DutyService } from "@/domain/services/duty-service";
 import { EventService } from "@/domain/services/event-service";
 import { GuardianService } from "@/domain/services/guardian-service";
@@ -33,8 +34,10 @@ import { VenueService } from "@/domain/services/venue-service";
 import { createDefaultCalendarProviderRegistry } from "../calendar/calendar-provider-registry";
 import { PgBossCalendarSyncTrigger } from "../calendar/calendar-sync-trigger";
 import { Handball360HttpClient } from "../leagues/handball360-http-client";
+import { ExpoCompetitionNotificationAdapter } from "../push/competition-push-notifier";
 import { PrismaBuffetRepository } from "../repositories/prisma-buffet-repository";
 import { PrismaCalendarRepository } from "../repositories/prisma-calendar-repository";
+import { PrismaTeamCompetitionRepository } from "../repositories/prisma-competition-repository";
 import {
   PrismaEventRepository,
   PrismaVenueRepository,
@@ -92,6 +95,7 @@ const seasonCatalogRepo = new PrismaSeasonCatalogRepository();
 const leagueDirectoryRepo = new PrismaLeagueDirectoryRepository();
 const leagueSyncRepo = new PrismaLeagueSyncRepository();
 const standingsRepo = new PrismaStandingsRepository();
+const competitionRepo = new PrismaTeamCompetitionRepository();
 const carpoolRepo = new PrismaCarpoolRepository();
 const dutyRepo = new PrismaDutyRepository();
 const trainingRepo = new PrismaTrainingRepository();
@@ -111,6 +115,7 @@ const calendarCrypto = {
 };
 const calendarProviderRegistry = createDefaultCalendarProviderRegistry();
 const calendarSyncTrigger = new PgBossCalendarSyncTrigger(calendarRepo);
+const competitionNotifier = new ExpoCompetitionNotificationAdapter();
 
 async function fetchUrlText(url: string): Promise<string> {
   const res = await fetch(url, {
@@ -138,6 +143,13 @@ const standingsService = new StandingsService(
   leagueProviderRegistry
 );
 
+const competitionTransitionService = new CompetitionTransitionService(
+  competitionRepo,
+  teamRepo,
+  leagueSyncRepo,
+  competitionNotifier
+);
+
 const leagueSyncService = new LeagueSyncService(
   teamRepo,
   leagueSyncRepo,
@@ -145,7 +157,12 @@ const leagueSyncService = new LeagueSyncService(
   leagueDirectoryRepo,
   leagueProviderRegistry,
   calendarSyncTrigger,
-  standingsService
+  standingsService,
+  async (teamId) => {
+    await competitionTransitionService.reevaluateTeamPrimaryCompetition(teamId, {
+      notifyOnAutoPromotion: true,
+    });
+  }
 );
 
 let clubServiceRef: ClubService | null = null;
@@ -162,8 +179,12 @@ const leagueDirectoryService = new LeagueDirectoryService(
       ? clubServiceRef.tryAutoImportClubLogoInternal(clubId, hints)
       : Promise.resolve(null),
   leagueProviderRegistry,
-  standingsService
+  standingsService,
+  competitionRepo,
+  competitionTransitionService
 );
+
+competitionTransitionService.setDirectoryLinker(leagueDirectoryService);
 
 const clubService = new ClubService(
   clubRepo,
@@ -191,6 +212,7 @@ export const services = {
   leagueCatalog: new LeagueCatalogService(leagueCatalogRepo),
   seasonCatalog: new SeasonCatalogService(seasonCatalogRepo),
   leagueDirectory: leagueDirectoryService,
+  competitionTransition: competitionTransitionService,
   standings: standingsService,
   roster: new RosterService(
     teamRepo,

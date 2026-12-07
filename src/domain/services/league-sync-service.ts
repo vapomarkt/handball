@@ -48,6 +48,7 @@ export class LeagueSyncService {
   private readonly icalAdapter = new IcalLeagueProviderAdapter();
   private readonly csvAdapter = new CsvLeagueProviderAdapter();
   private readonly providerRegistry: LeagueProviderRegistry;
+  private onAfterTeamSync?: (teamId: string) => Promise<void>;
 
   constructor(
     private readonly teams: TeamRepository,
@@ -56,14 +57,20 @@ export class LeagueSyncService {
     private readonly leagueDirectory?: LeagueDirectoryRepository,
     providerRegistry?: LeagueProviderRegistry,
     private readonly calendarSyncTrigger: CalendarSyncTriggerPort = NOOP_CALENDAR_SYNC_TRIGGER,
-    private readonly standingsSync?: StandingsSyncPort
+    private readonly standingsSync?: StandingsSyncPort,
+    onAfterTeamSync?: (teamId: string) => Promise<void>
   ) {
+    this.onAfterTeamSync = onAfterTeamSync;
     if (providerRegistry) {
       this.providerRegistry = providerRegistry;
     } else {
       this.providerRegistry = new LeagueProviderRegistry();
       this.providerRegistry.register(new NuligaProviderAdapter(fetchText));
     }
+  }
+
+  setAfterTeamSyncHook(hook: (teamId: string) => Promise<void>): void {
+    this.onAfterTeamSync = hook;
   }
 
   async listSources(
@@ -474,7 +481,8 @@ export class LeagueSyncService {
 
       const { summary, touchedEventIds } = await this.applyMergedMatchesDetailed(
         source,
-        matches
+        matches,
+        groupTeam?.group.id ?? null
       );
 
       const backfilled = await this.backfillRemainingPastMatches(
@@ -511,6 +519,15 @@ export class LeagueSyncService {
         }
       }
 
+      // Nach Spielplan-/Ergebnis-Sync prüfen, ob ein Phasenwechsel (z. B. Vorrunde -> Rückrunde) fällig ist
+      if (!inlineIcalContent && this.onAfterTeamSync) {
+        try {
+          await this.onAfterTeamSync(source.teamId);
+        } catch {
+          // Best-effort
+        }
+      }
+
       return finalSummary;
     } catch (error) {
       const message =
@@ -526,14 +543,16 @@ export class LeagueSyncService {
   ): Promise<SyncRunSummaryDTO> {
     const { summary } = await this.applyMergedMatchesDetailed(
       source,
-      incomingMatches
+      incomingMatches,
+      null
     );
     return summary;
   }
 
   private async applyMergedMatchesDetailed(
     source: LeagueImportSourceDTO,
-    incomingMatches: NormalizedLeagueMatch[]
+    incomingMatches: NormalizedLeagueMatch[],
+    leagueGroupId: string | null = null
   ): Promise<{ summary: SyncRunSummaryDTO; touchedEventIds: Set<string> }> {
     const existing = await this.leagueSync.findSyncedMatchesByTeam(
       source.teamId
@@ -576,6 +595,7 @@ export class LeagueSyncService {
           clubId: source.clubId,
           teamId: source.teamId,
           externalId: action.incoming.externalId,
+          leagueGroupId,
           title: action.incoming.title,
           startAt: action.incoming.startAt,
           endAt: action.incoming.endAt,
@@ -606,6 +626,7 @@ export class LeagueSyncService {
       } else if (action.kind === "UPDATE" && action.existing) {
         await this.leagueSync.updateSyncedMatchSchedulePreservingLocal({
           eventId: action.existing.eventId,
+          leagueGroupId,
           title: action.incoming.title,
           startAt: action.incoming.startAt,
           endAt: action.incoming.endAt,

@@ -60,6 +60,10 @@ import type {
   UpdateTrainingSessionNoteInput,
 } from "../../../../src/domain/schemas/training";
 import type {
+  CompetitionReconcileSummaryDTO,
+  TeamCompetitionSummaryDTO,
+} from "../../../../src/domain/schemas/competition";
+import type {
   ClubStandingsOverviewDTO,
   TeamStandingsOverviewDTO,
   UpdateTeamStandingsSettingsInput,
@@ -643,18 +647,26 @@ export class ThrowOffApiClient {
   }
 
   getTeamStandings(
-    teamId: string
+    teamId: string,
+    options?: { competitionId?: string | null }
   ): Promise<{ standings: TeamStandingsOverviewDTO }> {
+    const qs = options?.competitionId
+      ? `?competitionId=${encodeURIComponent(options.competitionId)}`
+      : "";
     return this.request<{ standings: TeamStandingsOverviewDTO }>(
-      `/api/v1/teams/${encodeURIComponent(teamId)}/standings`
+      `/api/v1/teams/${encodeURIComponent(teamId)}/standings${qs}`
     );
   }
 
   refreshTeamStandings(
-    teamId: string
+    teamId: string,
+    options?: { competitionId?: string | null }
   ): Promise<{ standings: TeamStandingsOverviewDTO }> {
+    const qs = options?.competitionId
+      ? `?competitionId=${encodeURIComponent(options.competitionId)}`
+      : "";
     return this.request<{ standings: TeamStandingsOverviewDTO }>(
-      `/api/v1/teams/${encodeURIComponent(teamId)}/standings/refresh`,
+      `/api/v1/teams/${encodeURIComponent(teamId)}/standings/refresh${qs}`,
       { method: "POST" }
     );
   }
@@ -670,6 +682,58 @@ export class ThrowOffApiClient {
         body: JSON.stringify(input),
       }
     );
+  }
+
+  updateTeamCompetition(
+    teamId: string,
+    linkId: string,
+    action: "SET_PRIMARY" | "CONFIRM" | "DISMISS" | "ACKNOWLEDGE"
+  ): Promise<{
+    competitions: TeamCompetitionSummaryDTO[];
+    message: string;
+    standings: TeamStandingsOverviewDTO;
+  }> {
+    return this.request<{
+      competitions: TeamCompetitionSummaryDTO[];
+      message: string;
+      standings: TeamStandingsOverviewDTO;
+    }>(
+      `/api/v1/teams/${encodeURIComponent(teamId)}/competitions/${encodeURIComponent(linkId)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ action }),
+      }
+    );
+  }
+
+  removeTeamCompetition(
+    teamId: string,
+    linkId: string
+  ): Promise<{
+    competitions: TeamCompetitionSummaryDTO[];
+    standings: TeamStandingsOverviewDTO;
+  }> {
+    return this.request<{
+      competitions: TeamCompetitionSummaryDTO[];
+      standings: TeamStandingsOverviewDTO;
+    }>(
+      `/api/v1/teams/${encodeURIComponent(teamId)}/competitions/${encodeURIComponent(linkId)}`,
+      { method: "DELETE" }
+    );
+  }
+
+  reconcileTeamCompetitions(
+    teamId: string
+  ): Promise<{
+    summary: CompetitionReconcileSummaryDTO;
+    standings: TeamStandingsOverviewDTO;
+  }> {
+    return this.request<{
+      summary: CompetitionReconcileSummaryDTO;
+      standings: TeamStandingsOverviewDTO;
+    }>(`/api/v1/teams/${encodeURIComponent(teamId)}/competitions`, {
+      method: "POST",
+    });
   }
 
   getClubStandings(

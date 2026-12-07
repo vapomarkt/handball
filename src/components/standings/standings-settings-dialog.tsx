@@ -44,6 +44,9 @@ export function StandingsSettingsDialog({
   onSaved,
 }: StandingsSettingsDialogProps) {
   const [showStandings, setShowStandings] = useState(standings.showStandings);
+  const [autoCompetitionSync, setAutoCompetitionSync] = useState(
+    standings.autoCompetitionSync ?? true
+  );
   const [promotionText, setPromotionText] = useState(() =>
     formatRankList(standings.zoneConfig?.promotionRanks)
   );
@@ -78,7 +81,11 @@ export function StandingsSettingsDialog({
         {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ showStandings, zoneConfig }),
+          body: JSON.stringify({
+            showStandings,
+            autoCompetitionSync,
+            zoneConfig,
+          }),
         }
       );
       const data = await res.json();
@@ -126,6 +133,23 @@ export function StandingsSettingsDialog({
               id="show-standings-switch"
               checked={showStandings}
               onCheckedChange={setShowStandings}
+            />
+          </div>
+
+          <div className="flex items-start justify-between gap-3 rounded-xl border border-border p-3">
+            <div className="space-y-0.5">
+              <Label htmlFor="auto-phase-switch" className="text-sm font-semibold">
+                Neue Saisonphasen &amp; Pokal automatisch erkennen
+              </Label>
+              <p className="text-xs text-muted-foreground">
+                Erkennt z. B. den Übergang von Vorrunde zu Rückrunde sowie
+                Pokalrunden automatisch und informiert Trainer per Push.
+              </p>
+            </div>
+            <Switch
+              id="auto-phase-switch"
+              checked={autoCompetitionSync}
+              onCheckedChange={setAutoCompetitionSync}
             />
           </div>
 

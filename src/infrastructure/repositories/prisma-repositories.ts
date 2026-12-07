@@ -322,6 +322,13 @@ export class PrismaTeamRepository implements TeamRepository {
     leagueId?: string | null;
     leagueName?: string | null;
     leagueGroupTeamId?: string | null;
+    autoCompetitionSync?: boolean;
+    directoryFederationCode?: string | null;
+    directoryRegionCode?: string | null;
+    directoryExternalClubId?: string | null;
+    directoryClubName?: string | null;
+    directoryTeamOrdinal?: number;
+    directoryOutOfCompetition?: boolean;
   }): Promise<TeamRecord> {
     const t = await prisma.team.create({
       data: {
@@ -335,6 +342,27 @@ export class PrismaTeamRepository implements TeamRepository {
         leagueId: input.leagueId ?? null,
         leagueName: input.leagueName ?? null,
         leagueGroupTeamId: input.leagueGroupTeamId ?? null,
+        ...(input.autoCompetitionSync !== undefined
+          ? { autoCompetitionSync: input.autoCompetitionSync }
+          : {}),
+        ...(input.directoryFederationCode !== undefined
+          ? { directoryFederationCode: input.directoryFederationCode }
+          : {}),
+        ...(input.directoryRegionCode !== undefined
+          ? { directoryRegionCode: input.directoryRegionCode }
+          : {}),
+        ...(input.directoryExternalClubId !== undefined
+          ? { directoryExternalClubId: input.directoryExternalClubId }
+          : {}),
+        ...(input.directoryClubName !== undefined
+          ? { directoryClubName: input.directoryClubName }
+          : {}),
+        ...(input.directoryTeamOrdinal !== undefined
+          ? { directoryTeamOrdinal: input.directoryTeamOrdinal }
+          : {}),
+        ...(input.directoryOutOfCompetition !== undefined
+          ? { directoryOutOfCompetition: input.directoryOutOfCompetition }
+          : {}),
       },
       include: TEAM_INCLUDE,
     });
@@ -369,6 +397,13 @@ export class PrismaTeamRepository implements TeamRepository {
       leagueId?: string | null;
       leagueName?: string | null;
       leagueGroupTeamId?: string | null;
+      autoCompetitionSync?: boolean;
+      directoryFederationCode?: string | null;
+      directoryRegionCode?: string | null;
+      directoryExternalClubId?: string | null;
+      directoryClubName?: string | null;
+      directoryTeamOrdinal?: number;
+      directoryOutOfCompetition?: boolean;
     }
   ): Promise<TeamRecord> {
     const t = await prisma.team.update({

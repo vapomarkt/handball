@@ -1,3 +1,4 @@
+import type { TeamCompetitionSummaryDTO } from "../schemas/competition";
 import type { LeagueProviderType, SyncStatus } from "../schemas/league";
 import type { LeagueAgeGroup } from "../schemas/league-catalog";
 import type {
@@ -78,6 +79,7 @@ export interface LeagueGroupStandingsTargetRecord {
 
 export interface TeamMatchSnapshotForStandings {
   eventId: string;
+  leagueGroupId?: string | null;
   startAt: Date;
   isCancelled: boolean;
   opponentName: string;
@@ -96,7 +98,10 @@ export interface TeamStandingsContextRecord {
   ageGroup: LeagueAgeGroup | null;
   leagueName: string | null;
   showStandings: boolean;
+  autoCompetitionSync?: boolean;
   standingsZoneConfig: StandingsZoneConfig | null;
+  activeCompetitionId?: string | null;
+  competitions?: TeamCompetitionSummaryDTO[];
   leagueGroupTeam: {
     id: string;
     externalTeamId: string;
@@ -168,7 +173,8 @@ export interface StandingsRepository {
   ): Promise<void>;
 
   findTeamStandingsContext(
-    teamId: string
+    teamId: string,
+    options?: { competitionId?: string | null }
   ): Promise<TeamStandingsContextRecord | null>;
 
   updateTeamStandingsSettings(
@@ -176,6 +182,7 @@ export interface StandingsRepository {
     input: {
       showStandings?: boolean;
       standingsZoneConfig?: StandingsZoneConfig | null;
+      autoCompetitionSync?: boolean;
     }
   ): Promise<void>;
 

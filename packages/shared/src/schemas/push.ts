@@ -32,7 +32,8 @@ export type PushNotificationKind =
   | "RSVP_REMINDER"
   | "ANNOUNCEMENT_CREATED"
   | "POLL_CREATED"
-  | "DUTY_REMINDER";
+  | "DUTY_REMINDER"
+  | "COMPETITION_UPDATED";
 
 export interface PushNotificationData {
   kind: PushNotificationKind;
@@ -42,4 +43,5 @@ export interface PushNotificationData {
   announcementId?: string;
   pollId?: string;
   dutyId?: string;
+  competitionLinkId?: string;
 }

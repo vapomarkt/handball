@@ -3,15 +3,19 @@
 import { useState } from "react";
 import {
   AlertCircle,
+  Check,
   ExternalLink,
   EyeOff,
   Info,
+  Layers,
   Loader2,
   MoreHorizontal,
   RefreshCw,
   SlidersHorizontal,
+  Sparkles,
   Trophy,
 } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import {
@@ -22,7 +26,9 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { EmptyState } from "@/components/ui/empty-state";
+import { SelectNative } from "@/components/ui/select-native";
 import { formatGermanDate, formatGermanTime } from "@/domain/date-time";
+import { COMPETITION_STATUS_LABELS } from "@/domain/schemas/competition";
 import { LEAGUE_PROVIDER_LABELS } from "@/domain/schemas/league";
 import {
   STANDING_ZONE_LABELS,
@@ -31,6 +37,7 @@ import {
   type TeamStandingsOverviewDTO,
 } from "@/domain/schemas/standings";
 import { cn } from "@/lib/utils";
+import { CompetitionQuickFixDialog } from "./competition-quick-fix-dialog";
 import { StandingRowDetailSheet } from "./standing-row-detail-sheet";
 import { StandingsSettingsDialog } from "./standings-settings-dialog";
 
@@ -68,7 +75,10 @@ export function TeamStandingsPanel({
     null
   );
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [competitionsOpen, setCompetitionsOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [switchingCompetition, setSwitchingCompetition] = useState(false);
+  const [actionBusyId, setActionBusyId] = useState<string | null>(null);
   const [refreshFeedback, setRefreshFeedback] = useState<{
     type: "info" | "error";
     text: string;
@@ -79,8 +89,11 @@ export function TeamStandingsPanel({
     setRefreshing(true);
     setRefreshFeedback(null);
     try {
+      const qs = standings.activeCompetitionId
+        ? `?competitionId=${encodeURIComponent(standings.activeCompetitionId)}`
+        : "";
       const res = await fetch(
-        `/api/v1/teams/${encodeURIComponent(standings.teamId)}/standings/refresh`,
+        `/api/v1/teams/${encodeURIComponent(standings.teamId)}/standings/refresh${qs}`,
         { method: "POST" }
       );
       const data = await res.json();
@@ -107,6 +120,76 @@ export function TeamStandingsPanel({
     }
   }
 
+  async function handleSelectCompetition(competitionId: string) {
+    if (!standings || switchingCompetition) return;
+    setSwitchingCompetition(true);
+    setRefreshFeedback(null);
+    try {
+      const res = await fetch(
+        `/api/v1/teams/${encodeURIComponent(standings.teamId)}/standings?competitionId=${encodeURIComponent(competitionId)}`,
+        { cache: "no-store" }
+      );
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(
+          data.error?.message ?? "Tabelle konnte nicht gewechselt werden."
+        );
+      }
+      if (data.standings) {
+        onStandingsUpdated?.(data.standings);
+      }
+    } catch (err) {
+      setRefreshFeedback({
+        type: "error",
+        text:
+          err instanceof Error
+            ? err.message
+            : "Tabelle konnte nicht gewechselt werden.",
+      });
+    } finally {
+      setSwitchingCompetition(false);
+    }
+  }
+
+  async function handleQuickCompetitionAction(
+    linkId: string,
+    action: "ACKNOWLEDGE" | "CONFIRM" | "DISMISS"
+  ) {
+    if (!standings || actionBusyId) return;
+    setActionBusyId(linkId);
+    setRefreshFeedback(null);
+    try {
+      const res = await fetch(
+        `/api/v1/teams/${encodeURIComponent(standings.teamId)}/competitions/${encodeURIComponent(linkId)}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action }),
+        }
+      );
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(
+          data.error?.message ?? "Aktion konnte nicht gespeichert werden."
+        );
+      }
+      if (data.standings) onStandingsUpdated?.(data.standings);
+      if (data.message) {
+        setRefreshFeedback({ type: "info", text: data.message });
+      }
+    } catch (err) {
+      setRefreshFeedback({
+        type: "error",
+        text:
+          err instanceof Error
+            ? err.message
+            : "Aktion konnte nicht gespeichert werden.",
+      });
+    } finally {
+      setActionBusyId(null);
+    }
+  }
+
   if (loading) {
     return (
       <Card>
@@ -129,73 +212,234 @@ export function TeamStandingsPanel({
     return null;
   }
 
+  const tableCompetitions = (standings.competitions ?? []).filter(
+    (c) => c.hasTable && c.status !== "DISMISSED" && c.status !== "PENDING_REVIEW"
+  );
+  const pendingTransitions = isStaff && !compact ? (standings.pendingTransitions ?? []) : [];
+  const recentAutoTransition =
+    isStaff && !compact ? (standings.recentAutoTransition ?? null) : null;
+
+  const staffTransitionBanners = (
+    <>
+      {recentAutoTransition && (
+        <div className="rounded-xl border border-primary/30 bg-primary/5 p-3.5 space-y-2.5">
+          <div className="flex items-start gap-2.5">
+            <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+            <div className="min-w-0 space-y-0.5">
+              <p className="text-sm font-semibold text-foreground">
+                Neue Staffel automatisch erkannt
+              </p>
+              <p className="text-xs text-muted-foreground">
+                „{recentAutoTransition.groupName}“ wurde automatisch für{" "}
+                {standings.teamName} eingerichtet. Stimmt das so?
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              className="h-8 text-xs"
+              disabled={actionBusyId === recentAutoTransition.id}
+              onClick={() =>
+                void handleQuickCompetitionAction(
+                  recentAutoTransition.id,
+                  "ACKNOWLEDGE"
+                )
+              }
+            >
+              {actionBusyId === recentAutoTransition.id ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Check className="h-3.5 w-3.5" />
+              )}
+              <span>Passt so</span>
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-8 text-xs"
+              onClick={() => setCompetitionsOpen(true)}
+            >
+              Andere Staffel wählen
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-8 text-xs text-muted-foreground hover:text-destructive"
+              disabled={actionBusyId === recentAutoTransition.id}
+              onClick={() =>
+                void handleQuickCompetitionAction(
+                  recentAutoTransition.id,
+                  "DISMISS"
+                )
+              }
+            >
+              Rückgängig
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {pendingTransitions.map((pending) => (
+        <div
+          key={pending.id}
+          className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-3.5 space-y-2.5"
+        >
+          <div className="flex items-start gap-2.5">
+            <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-amber-300" />
+            <div className="min-w-0 space-y-0.5">
+              <p className="text-sm font-semibold text-foreground">
+                Neue Staffel gefunden – bitte kurz prüfen
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Gehört {standings.teamName} zu „{pending.groupName}“ (
+                {pending.regionName})?
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              className="h-8 text-xs"
+              disabled={actionBusyId === pending.id}
+              onClick={() =>
+                void handleQuickCompetitionAction(pending.id, "CONFIRM")
+              }
+            >
+              {actionBusyId === pending.id ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Check className="h-3.5 w-3.5" />
+              )}
+              <span>Ja, übernehmen</span>
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-8 text-xs"
+              disabled={actionBusyId === pending.id}
+              onClick={() =>
+                void handleQuickCompetitionAction(pending.id, "DISMISS")
+              }
+            >
+              Nein, ignorieren
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-8 text-xs"
+              onClick={() => setCompetitionsOpen(true)}
+            >
+              Andere wählen
+            </Button>
+          </div>
+        </div>
+      ))}
+    </>
+  );
+
   // Leere / nicht anwendbare Zustände sauber & ehrlich abbilden
   if (standings.rows.length === 0) {
-    if (standings.availability === "NOT_APPLICABLE_YOUTH") {
-      return (
+    const emptyContent =
+      standings.availability === "NOT_APPLICABLE_YOUTH" ? (
         <EmptyState
           icon={<Trophy className="h-5 w-5" />}
           title="Ohne offizielle Wertungstabelle"
           description="Im Kinderhandball bzw. bei Spielfesten führt der Verband bewusst keine offizielle Tabelle."
         />
-      );
-    }
-
-    if (standings.availability === "UNSUPPORTED_COMPETITION") {
-      return (
+      ) : standings.availability === "UNSUPPORTED_COMPETITION" ? (
         <EmptyState
           icon={<Trophy className="h-5 w-5" />}
           title="Kein Tabellenbetrieb"
           description="Für diesen Wettbewerb (z. B. Pokal oder K.-o.-Runde) gibt es keine Liga-Tabelle."
         />
-      );
-    }
-
-    if (standings.availability === "NO_LEAGUE_LINK") {
-      return (
+      ) : standings.availability === "NO_LEAGUE_LINK" ? (
         <EmptyState
           icon={<Trophy className="h-5 w-5" />}
           title="Noch keine Verbandsstaffel verknüpft"
           description={
             isStaff
-              ? "Verknüpfe deine Mannschaft mit dem offiziellen Liga-Verzeichnis (nuLiga / Handball360), damit die aktuelle Tabelle automatisch synchronisiert wird."
-              : "Sobald dein Trainer-Team die Mannschaft mit der offiziellen Verbandsstaffel verknüpft hat, erscheint hier die aktuelle Tabelle."
+              ? "Verbinde deine Mannschaft mit der offiziellen Staffel – danach werden Spielplan, Tabelle und neue Saisonphasen automatisch aktuell gehalten."
+              : "Sobald dein Trainer-Team die Mannschaft mit der offiziellen Verbandsstaffel verbunden hat, erscheint hier die aktuelle Tabelle."
           }
           action={
-            isStaff && onOpenLeagueSync ? (
-              <Button onClick={onOpenLeagueSync}>Liga verknüpfen</Button>
+            isStaff ? (
+              <Button
+                onClick={() =>
+                  onOpenLeagueSync
+                    ? onOpenLeagueSync()
+                    : setCompetitionsOpen(true)
+                }
+              >
+                Staffel verbinden
+              </Button>
+            ) : undefined
+          }
+        />
+      ) : (
+        <EmptyState
+          icon={<Trophy className="h-5 w-5" />}
+          title="Noch keine Tabellendaten geladen"
+          description={
+            standings.syncError
+              ? `Letzter Abruf fehlgeschlagen: ${standings.syncError}`
+              : "Die offizielle Tabelle wird automatisch beim nächsten Abgleich geladen."
+          }
+          action={
+            isStaff ? (
+              <Button
+                variant="outline"
+                onClick={() => void handleRefresh()}
+                disabled={refreshing}
+              >
+                {refreshing ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <RefreshCw className="h-4 w-4" />
+                )}
+                <span>Tabelle jetzt abrufen</span>
+              </Button>
             ) : undefined
           }
         />
       );
-    }
 
     return (
-      <EmptyState
-        icon={<Trophy className="h-5 w-5" />}
-        title="Noch keine Tabellendaten geladen"
-        description={
-          standings.syncError
-            ? `Letzter Abruf fehlgeschlagen: ${standings.syncError}`
-            : "Die offizielle Tabelle wird automatisch beim nächsten Liga-Sync geladen."
-        }
-        action={
-          isStaff ? (
-            <Button
-              variant="outline"
-              onClick={() => void handleRefresh()}
-              disabled={refreshing}
+      <div className="space-y-4">
+        {staffTransitionBanners}
+        {tableCompetitions.length >= 2 && (
+          <div className="flex items-center justify-end">
+            <SelectNative
+              aria-label="Wettbewerb auswählen"
+              value={standings.activeCompetitionId ?? ""}
+              disabled={switchingCompetition}
+              onChange={(e) => void handleSelectCompetition(e.target.value)}
+              className="h-9 max-w-xs text-xs"
             >
-              {refreshing ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <RefreshCw className="h-4 w-4" />
-              )}
-              <span>Tabelle jetzt abrufen</span>
-            </Button>
-          ) : undefined
-        }
-      />
+              {tableCompetitions.map((comp) => (
+                <option key={comp.id} value={comp.id}>
+                  {comp.groupName} ({COMPETITION_STATUS_LABELS[comp.status]})
+                </option>
+              ))}
+            </SelectNative>
+          </div>
+        )}
+        {emptyContent}
+        {isStaff && !compact && (
+          <CompetitionQuickFixDialog
+            open={competitionsOpen}
+            onOpenChange={setCompetitionsOpen}
+            standings={standings}
+            onUpdated={(updated) => onStandingsUpdated?.(updated)}
+          />
+        )}
+      </div>
     );
   }
 
@@ -211,6 +455,8 @@ export function TeamStandingsPanel({
 
   return (
     <div className="space-y-4">
+      {staffTransitionBanners}
+
       {/* Kompakter Positions-Streifen oben (1 schlichte Card, kein KPI-Grid) */}
       <Card>
         <CardContent className="p-4">
@@ -226,9 +472,21 @@ export function TeamStandingsPanel({
                 </div>
               )}
               <div className="min-w-0">
-                <p className="truncate text-sm font-bold text-foreground">
-                  {standings.group?.name ?? standings.teamName}
-                </p>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <p className="truncate text-sm font-bold text-foreground">
+                    {standings.group?.name ?? standings.teamName}
+                  </p>
+                  {standings.activeCompetitionStatus === "ARCHIVED" && (
+                    <Badge variant="secondary" className="text-[10px]">
+                      Abgeschlossen
+                    </Badge>
+                  )}
+                  {standings.activeCompetitionStatus === "UPCOMING" && (
+                    <Badge variant="outline" className="text-[10px]">
+                      Bevorstehend
+                    </Badge>
+                  )}
+                </div>
                 <p className="text-xs text-muted-foreground">
                   {own && own.rank !== null
                     ? `Platz ${own.rank} von ${standings.activeTeamCount}`
@@ -283,6 +541,10 @@ export function TeamStandingsPanel({
                       <RefreshCw className="h-4 w-4 text-muted-foreground" />
                       <span>Jetzt aktualisieren</span>
                     </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => setCompetitionsOpen(true)}>
+                      <Layers className="h-4 w-4 text-muted-foreground" />
+                      <span>Wettbewerbe &amp; Staffel ändern</span>
+                    </DropdownMenuItem>
                     <DropdownMenuItem onSelect={() => setSettingsOpen(true)}>
                       <SlidersHorizontal className="h-4 w-4 text-muted-foreground" />
                       <span>Anzeige &amp; Zonen anpassen</span>
@@ -301,6 +563,28 @@ export function TeamStandingsPanel({
               )}
             </div>
           </div>
+
+          {/* Ruhiger Wettbewerbs-Umschalter: NUR wenn >= 2 Tabellen existieren (z. B. Rückrunde + archivierte Vorrunde) */}
+          {!compact && tableCompetitions.length >= 2 && (
+            <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-border pt-2.5">
+              <span className="text-xs text-muted-foreground">
+                Saisonphase:
+              </span>
+              <SelectNative
+                aria-label="Wettbewerb auswählen"
+                value={standings.activeCompetitionId ?? ""}
+                disabled={switchingCompetition}
+                onChange={(e) => void handleSelectCompetition(e.target.value)}
+                className="h-8 max-w-[260px] text-xs"
+              >
+                {tableCompetitions.map((comp) => (
+                  <option key={comp.id} value={comp.id}>
+                    {comp.groupName} ({COMPETITION_STATUS_LABELS[comp.status]})
+                  </option>
+                ))}
+              </SelectNative>
+            </div>
+          )}
 
           {/* Nächster Gegner als ruhige 1-Zeile (wenn bekannt) */}
           {standings.nextOpponentStanding && (
@@ -553,15 +837,23 @@ export function TeamStandingsPanel({
         onOpenEvent={onOpenEvent}
       />
 
-      {/* Staff-Einstellungsdialog (Sichtbarkeit & optionale Zonen) */}
+      {/* Staff-Dialoge (Sichtbarkeit/Zonen & einfache Wettbewerbs-Korrektur) */}
       {isStaff && !compact && (
-        <StandingsSettingsDialog
-          key={`${standings.teamId}-${standings.showStandings}-${JSON.stringify(standings.zoneConfig)}`}
-          open={settingsOpen}
-          onOpenChange={setSettingsOpen}
-          standings={standings}
-          onSaved={(updated) => onStandingsUpdated?.(updated)}
-        />
+        <>
+          <StandingsSettingsDialog
+            key={`${standings.teamId}-${standings.showStandings}-${standings.autoCompetitionSync}-${JSON.stringify(standings.zoneConfig)}`}
+            open={settingsOpen}
+            onOpenChange={setSettingsOpen}
+            standings={standings}
+            onSaved={(updated) => onStandingsUpdated?.(updated)}
+          />
+          <CompetitionQuickFixDialog
+            open={competitionsOpen}
+            onOpenChange={setCompetitionsOpen}
+            standings={standings}
+            onUpdated={(updated) => onStandingsUpdated?.(updated)}
+          />
+        </>
       )}
     </div>
   );

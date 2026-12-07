@@ -131,7 +131,7 @@ describe("FederationRegistry & Europa-Vorbereitung", () => {
 });
 
 describe("Multi-Verbands nuLiga-Crawler (DE + AT)", () => {
-  it("erkennt Unterregionen aus 'Untergeordnete Spielklassen' und ignoriert Pokal/Quali", () => {
+  it("erkennt Unterregionen, Pokal & Quali aus 'Untergeordnete Spielklassen' und ignoriert Beach/Freundschaft", () => {
     const html = `
       <div>
         <h3>Untergeordnete Spielklassen</h3>
@@ -139,12 +139,14 @@ describe("Multi-Verbands nuLiga-Crawler (DE + AT)", () => {
         <a href="/cgi-bin/WebObjects/nuLigaHBDE.woa/wa/leaguePage?championship=BHV+Mittelfranken+2026%2F27">Mittelfranken</a>
         <a href="/cgi-bin/WebObjects/nuLigaHBDE.woa/wa/leaguePage?championship=BHV+Pokal+2026%2F27">Pokalmeisterschaft</a>
         <a href="/cgi-bin/WebObjects/nuLigaHBDE.woa/wa/leaguePage?championship=BHV+Quali+2026%2F27">Jugend-Quali</a>
+        <a href="/cgi-bin/WebObjects/nuLigaHBDE.woa/wa/leaguePage?championship=BHV+Beach+2026">Beach-Turnier</a>
+        <a href="/cgi-bin/WebObjects/nuLigaHBDE.woa/wa/leaguePage?championship=BHV+Freundschaft+2026">Freundschaftsspiele</a>
       </div>
       <table><tr><td>Ende</td></tr></table>
     `;
 
     const subs = parseSubChampionshipLinks(html, "BHV 2026/27");
-    expect(subs).toHaveLength(2);
+    expect(subs).toHaveLength(4);
     expect(subs[0]).toEqual({
       code: "OBERBAYERN",
       championship: "BHV Oberbayern 2026/27",
@@ -155,6 +157,8 @@ describe("Multi-Verbands nuLiga-Crawler (DE + AT)", () => {
       championship: "BHV Mittelfranken 2026/27",
       regionName: "Mittelfranken",
     });
+    expect(subs[2].championship).toBe("BHV Pokal 2026/27");
+    expect(subs[3].championship).toBe("BHV Quali 2026/27");
   });
 
   it("erkennt Altersklassen & Liga-Codes für DE und AT (inkl. U-Klassen & HLA/WHA)", () => {

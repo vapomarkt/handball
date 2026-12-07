@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
   ChevronDown,
@@ -17,10 +17,12 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { getFederationConfig } from "@/domain/data/federation-registry";
+import { COMPETITION_PHASE_LABELS } from "@/domain/schemas/competition";
 import { TeamGender } from "@/domain/schemas/handball";
 import { LEAGUE_PROVIDER_LABELS } from "@/domain/schemas/league";
 import { LeagueAgeGroup } from "@/domain/schemas/league-catalog";
 import {
+  LeagueDirectoryGroupedCompetitionDTO,
   LeagueDirectorySearchResponseDTO,
   LeagueGroupDTO,
   LeagueGroupTeamDTO,
@@ -31,6 +33,8 @@ export interface SelectedDirectoryTeam {
   team: LeagueGroupTeamDTO;
   group: Omit<LeagueGroupDTO, "teams">;
   opponentCount: number;
+  additionalLeagueGroupTeamIds?: string[];
+  groupedCompetitions?: LeagueDirectoryGroupedCompetitionDTO[];
 }
 
 export type SelectedHvnbTeam = SelectedDirectoryTeam;
@@ -52,6 +56,10 @@ export interface LeagueDirectoryTeamPickerProps {
   onSeedGroupOpponentsChange: (value: boolean) => void;
   /** Kompakte Variante für den Auto-Suggest-Bereich im Onboarding (zeigt nur Treffer, wenn vorhanden) */
   suggestionsOnly?: boolean;
+  /** Wenn true, wird ein eindeutiger, hochkonfidenter Verbands-Treffer im Onboarding automatisch vorausgewählt. */
+  autoSelectBestMatch?: boolean;
+  /** Zeigt einen ruhigen Hinweis zur automatischen Nachverknüpfung an, falls noch keine Staffel veröffentlicht wurde. */
+  showAutoSyncReassurance?: boolean;
 }
 
 export function LeagueDirectoryTeamPicker({
@@ -69,6 +77,8 @@ export function LeagueDirectoryTeamPicker({
   seedGroupOpponents,
   onSeedGroupOpponentsChange,
   suggestionsOnly = false,
+  autoSelectBestMatch = false,
+  showAutoSyncReassurance = false,
 }: LeagueDirectoryTeamPickerProps) {
   const normalizedFederation = federationCode?.trim().toUpperCase() || null;
   const federationMeta = getFederationConfig(normalizedFederation);
@@ -88,6 +98,11 @@ export function LeagueDirectoryTeamPicker({
   >(null);
   const [selectedRegion, setSelectedRegion] = useState<string | null>(null);
   const [expandedGroupId, setExpandedGroupId] = useState<string | null>(null);
+  const autoSelectedQueryKeyRef = useRef<string | null>(null);
+  const onSelectRef = useRef(onSelect);
+  useEffect(() => {
+    onSelectRef.current = onSelect;
+  }, [onSelect]);
 
   useEffect(() => {
     let cancelled = false;
@@ -118,6 +133,31 @@ export function LeagueDirectoryTeamPicker({
         if (result.groups.length === 1) {
           setExpandedGroupId(result.groups[0].id);
         }
+
+        // Zero-Admin-Onboarding: eindeutigen Treffer automatisch vorauswählen (einmal pro Suchkontext)
+        if (
+          autoSelectBestMatch &&
+          result.autoPreselectSuggestionId &&
+          autoSelectedQueryKeyRef.current !== queryKey
+        ) {
+          const match = result.suggestions.find(
+            (s) => s.team.id === result.autoPreselectSuggestionId
+          );
+          if (match) {
+            autoSelectedQueryKeyRef.current = queryKey;
+            const additionalIds = (match.groupedCompetitions ?? [])
+              .filter((c) => c.team.id !== match.team.id)
+              .map((c) => c.team.id);
+            onSelectRef.current({
+              team: match.team,
+              group: match.group,
+              opponentCount: match.opponentCount,
+              additionalLeagueGroupTeamIds:
+                additionalIds.length > 0 ? additionalIds : undefined,
+              groupedCompetitions: match.groupedCompetitions,
+            });
+          }
+        }
       })
       .catch((err: unknown) => {
         if (cancelled) return;
@@ -143,6 +183,7 @@ export function LeagueDirectoryTeamPicker({
     gender,
     leagueId,
     queryKey,
+    autoSelectBestMatch,
   ]);
 
   const loading = fetchState.queryKey !== queryKey;
@@ -203,8 +244,18 @@ export function LeagueDirectoryTeamPicker({
   const headerBadge = federationMeta?.shortLabel ?? "Verbandsverzeichnis";
 
   if (suggestionsOnly) {
-    if (loading || error || !data || data.suggestions.length === 0 || selected) {
-      return null;
+    if (selected) return null;
+    if (loading || error || !data) return null;
+
+    if (data.suggestions.length === 0) {
+      if (!showAutoSyncReassurance) return null;
+      return (
+        <div className="rounded-xl border border-border bg-muted/35 px-3.5 py-2.5 text-xs text-muted-foreground">
+          Noch keine Staffel vom Verband veröffentlicht? Wähle unten einfach
+          deine Liga aus – sobald der Verband die Staffeln freigibt, verbinden
+          wir Spielplan, Tabelle und Pokal automatisch.
+        </div>
+      );
     }
 
     const firstFed = getFederationConfig(data.suggestions[0]?.group.federationCode);
@@ -219,8 +270,8 @@ export function LeagueDirectoryTeamPicker({
                 Verbands-Treffer für „{clubName}“ gefunden
               </p>
               <p className="text-xs text-muted-foreground">
-                Wähle deine offizielle Mannschaft mit einem Klick – Liga,
-                Spielplan und Gegner werden direkt zugeordnet.
+                Wähle deine offizielle Mannschaft mit einem Klick – Spielplan,
+                Tabelle und weitere Saisonphasen werden direkt verbunden.
               </p>
             </div>
           </div>
@@ -230,46 +281,68 @@ export function LeagueDirectoryTeamPicker({
         </div>
 
         <div className="space-y-2">
-          {data.suggestions.slice(0, 3).map((sug) => (
-            <button
-              key={sug.team.id}
-              type="button"
-              onClick={() =>
-                onSelect({
-                  team: sug.team,
-                  group: sug.group,
-                  opponentCount: sug.opponentCount,
-                })
-              }
-              className="flex w-full items-center justify-between gap-3 rounded-xl border border-primary/30 bg-card px-3.5 py-3 text-left transition-all hover:border-primary hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <div className="min-w-0 space-y-0.5">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-sm font-bold text-foreground">
-                    {sug.team.name}
-                  </span>
-                  <Badge variant="outline" className="text-[10px]">
-                    {sug.group.federationCode}
-                  </Badge>
-                  {sug.team.hasIcalFeed && (
-                    <Badge variant="fit" className="text-[10px]">
-                      Auto-Spielplan
+          {data.suggestions.slice(0, 3).map((sug) => {
+            const extraComps = (sug.groupedCompetitions ?? []).filter(
+              (c) => c.team.id !== sug.team.id
+            );
+            return (
+              <button
+                key={sug.team.id}
+                type="button"
+                onClick={() =>
+                  onSelect({
+                    team: sug.team,
+                    group: sug.group,
+                    opponentCount: sug.opponentCount,
+                    additionalLeagueGroupTeamIds:
+                      extraComps.length > 0
+                        ? extraComps.map((c) => c.team.id)
+                        : undefined,
+                    groupedCompetitions: sug.groupedCompetitions,
+                  })
+                }
+                className="flex w-full items-center justify-between gap-3 rounded-xl border border-primary/30 bg-card px-3.5 py-3 text-left transition-all hover:border-primary hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <div className="min-w-0 space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-sm font-bold text-foreground">
+                      {sug.team.name}
+                    </span>
+                    <Badge variant="outline" className="text-[10px]">
+                      {sug.group.federationCode}
                     </Badge>
+                    {extraComps.length > 0 && (
+                      <Badge variant="secondary" className="text-[10px]">
+                        +{extraComps.length}{" "}
+                        {extraComps.length === 1 ? "Wettbewerb" : "Wettbewerbe"}
+                      </Badge>
+                    )}
+                  </div>
+                  <p className="truncate text-xs font-medium text-foreground/80">
+                    {sug.group.name}
+                  </p>
+                  <p className="text-[11px] text-muted-foreground">
+                    {sug.group.regionName} · Saison {sug.group.seasonName} ·{" "}
+                    {sug.opponentCount} Staffel-Gegner
+                  </p>
+                  {extraComps.length > 0 && (
+                    <p className="truncate text-[11px] text-muted-foreground">
+                      Zusätzlich automatisch verbunden:{" "}
+                      {extraComps
+                        .map(
+                          (c) =>
+                            `${c.group.name} (${COMPETITION_PHASE_LABELS[c.phaseType]})`
+                        )
+                        .join(", ")}
+                    </p>
                   )}
                 </div>
-                <p className="truncate text-xs font-medium text-foreground/80">
-                  {sug.group.name}
-                </p>
-                <p className="text-[11px] text-muted-foreground">
-                  {sug.group.regionName} · Saison {sug.group.seasonName} ·{" "}
-                  {sug.opponentCount} Staffel-Gegner
-                </p>
-              </div>
-              <span className="shrink-0 rounded-lg bg-primary px-2.5 py-1.5 text-xs font-semibold text-primary-foreground">
-                Übernehmen
-              </span>
-            </button>
-          ))}
+                <span className="shrink-0 rounded-lg bg-primary px-2.5 py-1.5 text-xs font-semibold text-primary-foreground">
+                  Übernehmen
+                </span>
+              </button>
+            );
+          })}
         </div>
       </div>
     );
@@ -306,6 +379,19 @@ export function LeagueDirectoryTeamPicker({
                   {selected.group.name} · {selected.group.regionName} (
                   {selected.group.seasonName})
                 </p>
+                {selected.groupedCompetitions &&
+                  selected.groupedCompetitions.length > 1 && (
+                    <p className="mt-1 text-[11px] text-emerald-900/90 dark:text-emerald-200/90">
+                      Weitere Saison-Wettbewerbe werden automatisch mitverbunden:{" "}
+                      {selected.groupedCompetitions
+                        .filter((c) => c.team.id !== selected.team.id)
+                        .map(
+                          (c) =>
+                            `${c.group.name} (${COMPETITION_PHASE_LABELS[c.phaseType]})`
+                        )
+                        .join(", ")}
+                    </p>
+                  )}
               </div>
             </div>
             <Button

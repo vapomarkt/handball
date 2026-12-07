@@ -25,6 +25,7 @@ import {
   UpdateTeamSchema,
 } from "../schemas/club";
 import { resolveTeamUsesResin } from "../data/german-leagues";
+import { extractTeamOrdinalFromLocalTeamName } from "./competition-identity";
 import { LeagueDirectoryService } from "./league-directory-service";
 import {
   NuligaClubLogoFetcher,
@@ -350,6 +351,7 @@ export class ClubService {
     let resolvedLeagueId = parsed.data.leagueId ?? null;
     let resolvedLeagueName = parsed.data.leagueName ?? null;
     let resolvedAgeGroup = parsed.data.ageGroup ?? null;
+    let resolvedFederationCode: string | null = null;
     if (resolvedLeagueId && this.leagueCatalog) {
       const league = await this.leagueCatalog.findById(resolvedLeagueId);
       if (!league) {
@@ -360,10 +362,13 @@ export class ClubService {
       }
       resolvedLeagueId = league.id;
       resolvedLeagueName = league.displayName;
+      resolvedFederationCode = league.federationCode ?? null;
       if (!resolvedAgeGroup) {
         resolvedAgeGroup = league.ageGroup;
       }
     }
+
+    const clubDetailsForIdentity = await this.clubs.findByIdWithDetails(clubId);
 
     const resolvedUsesResin = resolveTeamUsesResin({
       usesResin: parsed.data.usesResin,
@@ -382,6 +387,10 @@ export class ClubService {
       usesResin: resolvedUsesResin,
       leagueId: resolvedLeagueId,
       leagueName: resolvedLeagueName,
+      autoCompetitionSync: parsed.data.autoCompetitionSync ?? true,
+      directoryFederationCode: resolvedFederationCode,
+      directoryClubName: clubDetailsForIdentity?.club.name ?? null,
+      directoryTeamOrdinal: extractTeamOrdinalFromLocalTeamName(parsed.data.name),
     });
 
     // Falls ein Trainer (ohne CLUB_ADMIN-Rolle) eine weitere Mannschaft anlegt,
@@ -415,8 +424,10 @@ export class ClubService {
     if (parsed.data.leagueGroupTeamId && this.leagueDirectory) {
       await this.leagueDirectory.linkTeamInternal(clubId, team.id, {
         leagueGroupTeamId: parsed.data.leagueGroupTeamId,
+        additionalLeagueGroupTeamIds: parsed.data.additionalLeagueGroupTeamIds,
         autoImportSchedule: parsed.data.autoImportSchedule ?? true,
         seedGroupOpponents: parsed.data.seedGroupOpponents ?? true,
+        origin: "MANUAL",
       });
       const updated = await this.teams.findById(team.id);
       if (updated) return updated;

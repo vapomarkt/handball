@@ -40,6 +40,11 @@ export const CreateTeamSchema = z
     leagueId: z.string().trim().min(1).optional().nullable(),
     leagueName: z.string().trim().max(100).optional().nullable(),
     leagueGroupTeamId: z.string().trim().min(1).optional().nullable(),
+    additionalLeagueGroupTeamIds: z
+      .array(z.string().trim().min(1))
+      .max(10)
+      .optional(),
+    autoCompetitionSync: z.boolean().optional().default(true),
     autoImportSchedule: z.boolean().optional().default(true),
     seedGroupOpponents: z.boolean().optional().default(true),
   })
@@ -82,6 +87,11 @@ export const OnboardingSchema = z.object({
   leagueId: z.string().trim().min(1).optional(),
   leagueName: z.string().trim().max(100).optional(),
   leagueGroupTeamId: z.string().trim().min(1).optional().nullable(),
+  additionalLeagueGroupTeamIds: z
+    .array(z.string().trim().min(1))
+    .max(10)
+    .optional(),
+  autoCompetitionSync: z.boolean().optional().default(true),
   autoImportSchedule: z.boolean().optional().default(true),
   seedGroupOpponents: z.boolean().optional().default(true),
   creatorFirstName: z.string().trim().min(1, "Vorname erforderlich.").max(60),

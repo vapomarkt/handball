@@ -165,6 +165,36 @@ enum LeagueStandingEntryStatus {
   WITHDRAWN
 }
 
+enum TeamCompetitionRole {
+  PRIMARY
+  SECONDARY
+  ARCHIVED
+}
+
+enum TeamCompetitionStatus {
+  ACTIVE
+  UPCOMING
+  ARCHIVED
+  PENDING_REVIEW
+  DISMISSED
+}
+
+enum CompetitionPhaseType {
+  QUALIFICATION
+  PRELIMINARY
+  REGULAR
+  MAIN_ROUND
+  PLACEMENT
+  CUP
+}
+
+enum TeamCompetitionLinkOrigin {
+  ONBOARDING
+  MANUAL
+  AUTO_DISCOVERY
+  AUTO_TRANSITION
+}
+
 // ============================================================================
 // Enums (Meilenstein 3)
 // ============================================================================
@@ -442,9 +472,10 @@ model Club {
   fineCatalogItems    FineCatalogItem[]
   teamCashEntries     TeamCashEntry[]
   jerseySets          JerseySet[]
-  buffetTemplates     BuffetTemplate[]
-  eventBuffets        EventBuffet[]
-  teamCalendarFeeds   TeamCalendarFeed[]
+  buffetTemplates       BuffetTemplate[]
+  eventBuffets          EventBuffet[]
+  teamCalendarFeeds     TeamCalendarFeed[]
+  teamCompetitionLinks  TeamCompetitionLink[]
 
   @@map("club")
 }
@@ -469,25 +500,32 @@ model Season {
 }
 
 model Team {
-  id                String           @id @default(cuid())
-  clubId            String
-  club              Club             @relation(fields: [clubId], references: [id], onDelete: Cascade)
-  seasonId          String
-  season            Season           @relation(fields: [seasonId], references: [id], onDelete: Cascade)
-  name              String
-  category          String           @default("Aktive")
-  ageGroup          LeagueAgeGroup?
-  gender            TeamGender       @default(MALE)
-  usesResin         Boolean          @default(true)
-  leagueId          String?
-  league            League?          @relation(fields: [leagueId], references: [id], onDelete: SetNull)
-  leagueName        String?
-  leagueGroupTeamId   String?
-  leagueGroupTeam     LeagueGroupTeam? @relation(fields: [leagueGroupTeamId], references: [id], onDelete: SetNull)
-  showStandings       Boolean          @default(true)
-  standingsZoneConfig Json?
-  createdAt           DateTime         @default(now())
-  updatedAt           DateTime         @updatedAt
+  id                        String           @id @default(cuid())
+  clubId                    String
+  club                      Club             @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  seasonId                  String
+  season                    Season           @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  name                      String
+  category                  String           @default("Aktive")
+  ageGroup                  LeagueAgeGroup?
+  gender                    TeamGender       @default(MALE)
+  usesResin                 Boolean          @default(true)
+  leagueId                  String?
+  league                    League?          @relation(fields: [leagueId], references: [id], onDelete: SetNull)
+  leagueName                String?
+  leagueGroupTeamId         String?
+  leagueGroupTeam           LeagueGroupTeam? @relation(fields: [leagueGroupTeamId], references: [id], onDelete: SetNull)
+  showStandings             Boolean          @default(true)
+  standingsZoneConfig       Json?
+  autoCompetitionSync       Boolean          @default(true)
+  directoryFederationCode   String?
+  directoryRegionCode       String?
+  directoryExternalClubId   String?
+  directoryClubName         String?
+  directoryTeamOrdinal      Int              @default(1)
+  directoryOutOfCompetition Boolean          @default(false)
+  createdAt                 DateTime         @default(now())
+  updatedAt                 DateTime         @updatedAt
 
   members             TeamMember[]
   invites             TeamInvite[]
@@ -495,6 +533,7 @@ model Team {
   eventRecurrences    EventRecurrence[]
   leagueImportSources LeagueImportSource[]
   leagueSyncLogs      LeagueSyncChangeLog[]
+  competitionLinks    TeamCompetitionLink[]
   teamDuties          WorkDuty[]            @relation("DutyOwnerTeam")
   delegatedDuties     WorkDuty[]            @relation("DutyDelegatedTeam")
   drills               Drill[]
@@ -690,6 +729,7 @@ model Event {
   requireDeclineReason Boolean          @default(false)
   isCancelled          Boolean          @default(false)
   externalId           String?
+  leagueGroupId        String?
   createdAt            DateTime         @default(now())
   updatedAt            DateTime         @updatedAt
 
@@ -705,6 +745,7 @@ model Event {
   @@unique([teamId, externalId])
   @@index([clubId])
   @@index([teamId, startAt])
+  @@index([teamId, leagueGroupId])
   @@map("event")
 }
 
@@ -1351,8 +1392,9 @@ model LeagueGroup {
   createdAt         DateTime              @default(now())
   updatedAt         DateTime              @updatedAt
 
-  teams     LeagueGroupTeam[]
-  standings LeagueGroupStanding[]
+  teams            LeagueGroupTeam[]
+  standings        LeagueGroupStanding[]
+  competitionLinks TeamCompetitionLink[]
 
   @@index([countryCode, federationCode, seasonName, ageGroup, gender])
   @@index([federationCode, seasonName, ageGroup, gender])
@@ -1380,6 +1422,7 @@ model LeagueGroupTeam {
   linkedTeams         Team[]
   leagueImportSources LeagueImportSource[]
   standings           LeagueGroupStanding[]
+  competitionLinks    TeamCompetitionLink[]
 
   @@unique([leagueGroupId, externalTeamId])
   @@index([leagueGroupId])
@@ -1417,6 +1460,38 @@ model LeagueGroupStanding {
   @@index([leagueGroupId, position])
   @@index([leagueGroupTeamId])
   @@map("league_group_standing")
+}
+
+model TeamCompetitionLink {
+  id                    String                    @id @default(cuid())
+  clubId                String
+  club                  Club                      @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  teamId                String
+  team                  Team                      @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  leagueGroupTeamId     String
+  leagueGroupTeam       LeagueGroupTeam           @relation(fields: [leagueGroupTeamId], references: [id], onDelete: Cascade)
+  leagueGroupId         String
+  leagueGroup           LeagueGroup               @relation(fields: [leagueGroupId], references: [id], onDelete: Cascade)
+  role                  TeamCompetitionRole       @default(SECONDARY)
+  status                TeamCompetitionStatus     @default(ACTIVE)
+  phaseType             CompetitionPhaseType      @default(REGULAR)
+  origin                TeamCompetitionLinkOrigin @default(MANUAL)
+  isManualPrimary       Boolean                   @default(false)
+  matchConfidence       Int?
+  firstMatchAt          DateTime?
+  lastMatchAt           DateTime?
+  linkedAt              DateTime                  @default(now())
+  promotedAt            DateTime?
+  archivedAt            DateTime?
+  acknowledgedByStaffAt DateTime?
+  createdAt             DateTime                  @default(now())
+  updatedAt             DateTime                  @updatedAt
+
+  @@unique([teamId, leagueGroupTeamId])
+  @@index([teamId, role, status])
+  @@index([leagueGroupId])
+  @@index([clubId])
+  @@map("team_competition_link")
 }
 
 model DirectorySyncRun {

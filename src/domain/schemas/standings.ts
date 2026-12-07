@@ -1,4 +1,9 @@
 import { z } from "zod";
+import type {
+  CompetitionPhaseType,
+  TeamCompetitionStatus,
+  TeamCompetitionSummaryDTO,
+} from "./competition";
 import type { LeagueProviderType, SyncStatus } from "./league";
 import type { LeagueAgeGroup } from "./league-catalog";
 
@@ -56,6 +61,7 @@ export type StandingsZoneConfig = z.infer<typeof StandingsZoneConfigSchema>;
 export const UpdateTeamStandingsSettingsSchema = z.object({
   showStandings: z.boolean().optional(),
   zoneConfig: StandingsZoneConfigSchema.nullable().optional(),
+  autoCompetitionSync: z.boolean().optional(),
 });
 export type UpdateTeamStandingsSettingsInput = z.infer<
   typeof UpdateTeamStandingsSettingsSchema
@@ -138,7 +144,16 @@ export interface TeamStandingsOverviewDTO {
   ageGroup: LeagueAgeGroup | null;
   availability: TeamStandingsAvailability;
   showStandings: boolean;
+  autoCompetitionSync?: boolean;
   isYouthWithoutTableByDefault: boolean;
+  activeCompetitionId?: string | null;
+  activeCompetitionPhase?: CompetitionPhaseType | null;
+  activeCompetitionStatus?: TeamCompetitionStatus | null;
+  competitions?: TeamCompetitionSummaryDTO[];
+  /** Nur für Staff: neue, mehrdeutige Staffeln zur 1-Klick-Prüfung. */
+  pendingTransitions?: TeamCompetitionSummaryDTO[];
+  /** Nur für Staff: letzter unbestätigter automatischer Staffel-Wechsel zur kurzen Prüfung. */
+  recentAutoTransition?: TeamCompetitionSummaryDTO | null;
   group: StandingsGroupMetaDTO | null;
   syncedAt: string | null;
   syncError: string | null;

@@ -397,9 +397,21 @@ export class StandingsService implements StandingsSyncPort {
   async getTeamStandings(
     viewer: ViewerContext,
     teamId: string,
-    nowMs: number = Date.now()
+    nowMsOrOptions:
+      | number
+      | { competitionId?: string | null; nowMs?: number } = Date.now()
   ): Promise<TeamStandingsOverviewDTO> {
-    const ctx = await this.repo.findTeamStandingsContext(teamId);
+    const options =
+      typeof nowMsOrOptions === "number"
+        ? { nowMs: nowMsOrOptions, competitionId: null }
+        : {
+            nowMs: nowMsOrOptions.nowMs ?? Date.now(),
+            competitionId: nowMsOrOptions.competitionId ?? null,
+          };
+
+    const ctx = await this.repo.findTeamStandingsContext(teamId, {
+      competitionId: options.competitionId,
+    });
     if (!ctx) {
       throw DomainError.notFound("Mannschaft nicht gefunden.");
     }
@@ -408,15 +420,27 @@ export class StandingsService implements StandingsSyncPort {
     }
 
     const viewerIsStaff = isTeamStaff(viewer, ctx.teamId, ctx.clubId);
-    return this.buildTeamStandingsOverview(ctx, viewerIsStaff, nowMs);
+    return this.buildTeamStandingsOverview(ctx, viewerIsStaff, options.nowMs);
   }
 
   async refreshTeamStandings(
     viewer: ViewerContext,
     teamId: string,
-    nowMs: number = Date.now()
+    nowMsOrOptions:
+      | number
+      | { competitionId?: string | null; nowMs?: number } = Date.now()
   ): Promise<TeamStandingsOverviewDTO> {
-    const ctx = await this.repo.findTeamStandingsContext(teamId);
+    const options =
+      typeof nowMsOrOptions === "number"
+        ? { nowMs: nowMsOrOptions, competitionId: null }
+        : {
+            nowMs: nowMsOrOptions.nowMs ?? Date.now(),
+            competitionId: nowMsOrOptions.competitionId ?? null,
+          };
+
+    const ctx = await this.repo.findTeamStandingsContext(teamId, {
+      competitionId: options.competitionId,
+    });
     if (!ctx) {
       throw DomainError.notFound("Mannschaft nicht gefunden.");
     }
@@ -435,13 +459,14 @@ export class StandingsService implements StandingsSyncPort {
 
     if (
       group.standingsSyncedAt &&
-      nowMs - group.standingsSyncedAt.getTime() < MANUAL_REFRESH_COOLDOWN_MS
+      options.nowMs - group.standingsSyncedAt.getTime() <
+        MANUAL_REFRESH_COOLDOWN_MS
     ) {
       const waitMinutes = Math.max(
         1,
         Math.ceil(
           (MANUAL_REFRESH_COOLDOWN_MS -
-            (nowMs - group.standingsSyncedAt.getTime())) /
+            (options.nowMs - group.standingsSyncedAt.getTime())) /
             60_000
         )
       );
@@ -452,13 +477,15 @@ export class StandingsService implements StandingsSyncPort {
 
     await this.syncGroupStandings(group.id, {
       bestEffort: false,
-      now: new Date(nowMs),
+      now: new Date(options.nowMs),
     });
-    const refreshed = await this.repo.findTeamStandingsContext(teamId);
+    const refreshed = await this.repo.findTeamStandingsContext(teamId, {
+      competitionId: options.competitionId,
+    });
     if (!refreshed) {
       throw DomainError.notFound("Mannschaft nicht gefunden.");
     }
-    return this.buildTeamStandingsOverview(refreshed, true, nowMs);
+    return this.buildTeamStandingsOverview(refreshed, true, options.nowMs);
   }
 
   async updateTeamStandingsSettings(
@@ -490,6 +517,9 @@ export class StandingsService implements StandingsSyncPort {
         : {}),
       ...(parsed.data.zoneConfig !== undefined
         ? { standingsZoneConfig: parsed.data.zoneConfig }
+        : {}),
+      ...(parsed.data.autoCompetitionSync !== undefined
+        ? { autoCompetitionSync: parsed.data.autoCompetitionSync }
         : {}),
     });
 
@@ -542,6 +572,42 @@ export class StandingsService implements StandingsSyncPort {
     const isYouthDefault = isYouthNoTableAgeGroup(ctx.ageGroup);
     const group = ctx.leagueGroupTeam?.group ?? null;
 
+    const allCompetitions = ctx.competitions ?? [];
+    const visibleCompetitions = allCompetitions.filter(
+      (c) => c.status !== "DISMISSED" && c.status !== "PENDING_REVIEW"
+    );
+    const pendingTransitions = viewerIsStaff
+      ? allCompetitions.filter((c) => c.status === "PENDING_REVIEW")
+      : [];
+
+    const activeCompetition =
+      (ctx.activeCompetitionId
+        ? visibleCompetitions.find((c) => c.id === ctx.activeCompetitionId)
+        : null) ??
+      visibleCompetitions.find((c) => c.role === "PRIMARY") ??
+      null;
+
+    // Letzter unbestätigter automatischer Übergang (nur für Staff zum einfachen Prüfen/Korrigieren)
+    const recentAutoTransition = viewerIsStaff
+      ? (visibleCompetitions.find(
+          (c) =>
+            !c.acknowledgedByStaffAt &&
+            (c.origin === "AUTO_TRANSITION" ||
+              c.origin === "AUTO_DISCOVERY" ||
+              c.promotedAt !== null)
+        ) ?? null)
+      : null;
+
+    const competitionMeta = {
+      autoCompetitionSync: ctx.autoCompetitionSync ?? true,
+      activeCompetitionId: activeCompetition?.id ?? ctx.activeCompetitionId ?? null,
+      activeCompetitionPhase: activeCompetition?.phaseType ?? null,
+      activeCompetitionStatus: activeCompetition?.status ?? null,
+      competitions: visibleCompetitions,
+      pendingTransitions,
+      recentAutoTransition,
+    };
+
     const emptyBase = (
       availability: TeamStandingsAvailability
     ): TeamStandingsOverviewDTO => ({
@@ -550,6 +616,7 @@ export class StandingsService implements StandingsSyncPort {
       ageGroup: ctx.ageGroup,
       availability,
       showStandings: ctx.showStandings,
+      ...competitionMeta,
       isYouthWithoutTableByDefault: isYouthDefault,
       group: group
         ? {
@@ -599,6 +666,16 @@ export class StandingsService implements StandingsSyncPort {
       return emptyBase(isYouthDefault ? "NOT_APPLICABLE_YOUTH" : "UNAVAILABLE");
     }
 
+    // Spiele sauber auf diesen Wettbewerb eingrenzen, sobald leagueGroupId vorhanden ist
+    const hasScopedMatches = ctx.matches.some(
+      (m) => m.leagueGroupId === group.id
+    );
+    const scopedMatches = hasScopedMatches
+      ? ctx.matches.filter(
+          (m) => m.leagueGroupId === group.id || m.leagueGroupId === null || m.leagueGroupId === undefined
+        )
+      : ctx.matches;
+
     const ownStored = findOwnRow(ctx.rows, {
       leagueGroupTeamId: ctx.leagueGroupTeam?.id,
       externalTeamId: ctx.leagueGroupTeam?.externalTeamId,
@@ -609,7 +686,7 @@ export class StandingsService implements StandingsSyncPort {
 
     const cutoffMs = nowMs - UPCOMING_CUTOFF_MS;
     const nextMatch =
-      ctx.matches
+      scopedMatches
         .filter((m) => !m.isCancelled && m.startAt.getTime() >= cutoffMs)
         .sort((a, b) => a.startAt.getTime() - b.startAt.getTime())[0] ?? null;
 
@@ -653,7 +730,7 @@ export class StandingsService implements StandingsSyncPort {
         nextMatchAt: isNextOpponent && nextMatch ? nextMatch.startAt.toISOString() : null,
         directMatches: isOwnTeam
           ? []
-          : buildDirectMatchesForTeam(r.teamName, ctx.matches),
+          : buildDirectMatchesForTeam(r.teamName, scopedMatches),
       };
     });
 
@@ -661,7 +738,7 @@ export class StandingsService implements StandingsSyncPort {
     const nextOpponentStanding = rows.find((r) => r.isNextOpponent) ?? null;
     const activeTeamCount = rows.filter((r) => r.status === "ACTIVE").length;
 
-    const nonCancelledMatches = ctx.matches.filter((m) => !m.isCancelled);
+    const nonCancelledMatches = scopedMatches.filter((m) => !m.isCancelled);
     const totalScheduledMatches =
       nonCancelledMatches.length > 0
         ? Math.max(nonCancelledMatches.length, ownStanding?.played ?? 0)
@@ -672,7 +749,7 @@ export class StandingsService implements StandingsSyncPort {
         : null;
 
     const staleHint = computeStaleHint(
-      ctx.matches,
+      scopedMatches,
       group.standingsSyncedAt,
       ownStanding
     );
@@ -687,6 +764,7 @@ export class StandingsService implements StandingsSyncPort {
       ageGroup: ctx.ageGroup,
       availability,
       showStandings: ctx.showStandings,
+      ...competitionMeta,
       isYouthWithoutTableByDefault: isYouthDefault,
       group: {
         id: group.id,

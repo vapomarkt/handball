@@ -131,6 +131,7 @@ export interface LeagueSyncRepository {
     clubId: string;
     teamId: string;
     externalId: string;
+    leagueGroupId?: string | null;
     title: string;
     startAt: Date;
     endAt: Date | null;
@@ -152,6 +153,7 @@ export interface LeagueSyncRepository {
    */
   updateSyncedMatchSchedulePreservingLocal(input: {
     eventId: string;
+    leagueGroupId?: string | null;
     title: string;
     startAt: Date;
     endAt: Date | null;

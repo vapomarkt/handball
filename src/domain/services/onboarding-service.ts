@@ -11,8 +11,9 @@ import { OnboardingInput, OnboardingSchema } from "../schemas/club";
 import { normalizeMemberRoles } from "../schemas/handball";
 import { TeamLeagueLinkResultDTO } from "../schemas/league-directory";
 import { resolveTeamUsesResin } from "../data/german-leagues";
-import { LeagueDirectoryService } from "./league-directory-service";
 import { buildClubLogoUrl } from "./club-service";
+import { extractTeamOrdinalFromLocalTeamName } from "./competition-identity";
+import { LeagueDirectoryService } from "./league-directory-service";
 import { NuligaClubLogoFetcher } from "./nuliga-club-logo";
 
 function slugify(value: string): string {
@@ -103,6 +104,7 @@ export class OnboardingService {
     let resolvedLeagueId: string | null = input.leagueId ?? null;
     let resolvedLeagueName: string | null = input.leagueName ?? null;
     let resolvedAgeGroup = input.ageGroup ?? null;
+    let resolvedFederationCode: string | null = null;
 
     if (input.leagueId && this.leagueCatalog) {
       const league = await this.leagueCatalog.findById(input.leagueId);
@@ -114,6 +116,7 @@ export class OnboardingService {
       }
       resolvedLeagueId = league.id;
       resolvedLeagueName = league.displayName;
+      resolvedFederationCode = league.federationCode ?? null;
       if (!resolvedAgeGroup) {
         resolvedAgeGroup = league.ageGroup;
       }
@@ -154,6 +157,10 @@ export class OnboardingService {
       usesResin: resolvedUsesResin,
       leagueId: resolvedLeagueId,
       leagueName: resolvedLeagueName,
+      autoCompetitionSync: input.autoCompetitionSync ?? true,
+      directoryFederationCode: resolvedFederationCode,
+      directoryClubName: input.clubName,
+      directoryTeamOrdinal: extractTeamOrdinalFromLocalTeamName(input.teamName),
     });
 
     // Personalunion möglich: Trainer (COACH) kann zusätzlich Vereins-Admin (isClubAdmin) sein
@@ -189,8 +196,10 @@ export class OnboardingService {
     if (input.leagueGroupTeamId && this.leagueDirectory) {
       leagueLink = await this.leagueDirectory.linkTeamInternal(club.id, team.id, {
         leagueGroupTeamId: input.leagueGroupTeamId,
+        additionalLeagueGroupTeamIds: input.additionalLeagueGroupTeamIds,
         autoImportSchedule: input.autoImportSchedule ?? true,
         seedGroupOpponents: input.seedGroupOpponents ?? true,
+        origin: "ONBOARDING",
       });
     }
 

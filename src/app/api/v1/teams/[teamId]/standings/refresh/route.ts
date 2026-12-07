@@ -9,9 +9,12 @@ export async function POST(
   try {
     const viewer = await requireViewerContext(request.headers);
     const { teamId } = await context.params;
+    const url = new URL(request.url);
+    const competitionId = url.searchParams.get("competitionId");
     const standings = await services.standings.refreshTeamStandings(
       viewer,
-      teamId
+      teamId,
+      { competitionId }
     );
     return jsonOk({ standings });
   } catch (error) {

@@ -9,7 +9,11 @@ export async function GET(
   try {
     const viewer = await requireViewerContext(request.headers);
     const { teamId } = await context.params;
-    const standings = await services.standings.getTeamStandings(viewer, teamId);
+    const url = new URL(request.url);
+    const competitionId = url.searchParams.get("competitionId");
+    const standings = await services.standings.getTeamStandings(viewer, teamId, {
+      competitionId,
+    });
     return jsonOk({ standings });
   } catch (error) {
     return handleApiError(error);

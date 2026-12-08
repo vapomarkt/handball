@@ -143,6 +143,8 @@ export interface TeamMatchSnapshotForStandings {
   homeScoreFull: number | null;
   awayScoreFull: number | null;
   scoreUpdatedAt: Date | null;
+  scoreManuallyEdited?: boolean;
+  hasOfficialScore?: boolean;
 }
 
 export interface TeamStandingsContextRecord {

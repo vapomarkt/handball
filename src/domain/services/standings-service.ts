@@ -278,17 +278,42 @@ function computeStaleHint(
   const latestOwn = latest.isHome ? latest.homeScoreFull! : latest.awayScoreFull!;
   const latestOpp = latest.isHome ? latest.awayScoreFull! : latest.homeScoreFull!;
 
+  const moreLocalGamesThanTable = finishedMatches.length > ownStanding.played;
+
+  // Wenn alle lokal abgeschlossenen Spiele exakt zur offiziellen Tabelle passen
+  // (Spiele, eigene Tore und Gegentore stimmen überein), ist das Ergebnis sicher verrechnet.
+  if (finishedMatches.length === ownStanding.played) {
+    let localGoalsFor = 0;
+    let localGoalsAgainst = 0;
+    for (const m of finishedMatches) {
+      localGoalsFor += m.isHome ? m.homeScoreFull! : m.awayScoreFull!;
+      localGoalsAgainst += m.isHome ? m.awayScoreFull! : m.homeScoreFull!;
+    }
+    if (
+      localGoalsFor === ownStanding.goalsFor &&
+      localGoalsAgainst === ownStanding.goalsAgainst
+    ) {
+      return null;
+    }
+  }
+
   const syncedMs = syncedAt ? syncedAt.getTime() : 0;
   const latestScoreMs = (latest.scoreUpdatedAt ?? latest.startAt).getTime();
 
-  const moreLocalGamesThanTable = finishedMatches.length > ownStanding.played;
-  const newerLocalScoreThanSync = syncedAt !== null && latestScoreMs > syncedMs;
+  // Zeitstempel-Warnung nur für manuell gepflegte / noch nicht offiziell bestätigte Ergebnisse –
+  // nicht wenn z. B. Kader, Trikots, Notizen oder ein Sync/Deploy `matchDetails.updatedAt` aktualisiert haben.
+  const isManualOrUnconfirmedScore =
+    latest.scoreManuallyEdited === true ||
+    (latest.hasOfficialScore !== true && latest.scoreManuallyEdited !== false);
+  const newerLocalScoreThanSync =
+    syncedAt !== null &&
+    latestScoreMs > syncedMs &&
+    isManualOrUnconfirmedScore;
 
   if (!moreLocalGamesThanTable && !newerLocalScoreThanSync) {
     return null;
   }
 
-  // Nur warnen, wenn das letzte Spiel realistisch bereits stattgefunden hat (oder Score eingetragen wurde)
   return {
     hasNewerLocalResult: true,
     latestLocalMatchOpponent: latest.opponentName,

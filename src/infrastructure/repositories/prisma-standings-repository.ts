@@ -349,6 +349,9 @@ export class PrismaStandingsRepository implements StandingsRepository {
                 awayScoreHalf: true,
                 homeScoreFull: true,
                 awayScoreFull: true,
+                scoreManuallyEdited: true,
+                officialHomeScoreFull: true,
+                officialAwayScoreFull: true,
                 updatedAt: true,
               },
             },
@@ -576,6 +579,10 @@ export class PrismaStandingsRepository implements StandingsRepository {
           homeScoreFull: e.matchDetails!.homeScoreFull,
           awayScoreFull: e.matchDetails!.awayScoreFull,
           scoreUpdatedAt: e.matchDetails!.updatedAt,
+          scoreManuallyEdited: e.matchDetails!.scoreManuallyEdited,
+          hasOfficialScore:
+            e.matchDetails!.officialHomeScoreFull !== null &&
+            e.matchDetails!.officialAwayScoreFull !== null,
         })),
     };
   }

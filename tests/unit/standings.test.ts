@@ -1084,4 +1084,162 @@ describe("StandingsService & Experten-Anforderungen", () => {
     expect(vr.staleHint).toBeNull();
     expect(vr.totalScheduledMatches).toBeNull();
   });
+
+  it("zeigt keinen Fehlalarm-staleHint, wenn 4 lokale Spiele exakt mit den 4 Tabellenspielen übereinstimmen oder nur MatchDetails-Metadaten aktualisiert wurden", async () => {
+    const repo = new InMemoryStandingsRepository();
+    const syncedAt = new Date("2026-12-08T11:00:00Z");
+    const laterMetadataUpdate = new Date("2026-12-08T12:30:00Z");
+
+    repo.teamContext = {
+      ...repo.teamContext,
+      teamName: "männliche D-Jugend",
+      teamNameMatchHint: "TuS Jahn Hollenstedt",
+      leagueGroupTeam: {
+        id: "gt-own",
+        externalTeamId: "1762852",
+        name: "TuS Jahn Hollenstedt",
+        clubName: "TuS Jahn Hollenstedt",
+        externalUrl: null,
+        group: {
+          id: "group-rol",
+          name: "Regionsoberliga MJD Nord",
+          seasonName: "2026/27",
+          federationCode: "HVNB",
+          externalProvider: "HVNB_NULIGA",
+          externalGroupId: "468881",
+          externalUrl:
+            "https://hvnb-handball.liga.nu/cgi-bin/WebObjects/nuLigaHBDE.woa/wa/groupPage?championship=HRLS+26%2F27&group=468881",
+          standingsStatus: "AVAILABLE",
+          standingsSyncedAt: syncedAt,
+          standingsError: null,
+        },
+      },
+      rows: [
+        {
+          id: "r-own",
+          leagueGroupId: "group-rol",
+          leagueGroupTeamId: "gt-own",
+          position: 4,
+          rank: 4,
+          rankLabel: "4",
+          status: "ACTIVE",
+          externalTeamId: "1762852",
+          teamName: "TuS Jahn Hollenstedt",
+          externalUrl: null,
+          played: 4,
+          wins: 2,
+          draws: 0,
+          losses: 2,
+          goalsFor: 107,
+          goalsAgainst: 98,
+          goalDiff: 9,
+          plusPoints: 4,
+          minusPoints: 4,
+          pointAdjustmentNote: null,
+          zoneType: null,
+          updatedAt: syncedAt,
+        },
+      ],
+      matches: [
+        {
+          eventId: "m1",
+          leagueGroupId: "group-rol",
+          startAt: new Date("2026-11-01T10:00:00Z"),
+          isCancelled: false,
+          opponentName: "SG Luhdorf/Scharmbeck",
+          isHome: true,
+          homeScoreFull: 22,
+          awayScoreFull: 26,
+          scoreUpdatedAt: laterMetadataUpdate,
+          scoreManuallyEdited: false,
+          hasOfficialScore: true,
+        },
+        {
+          eventId: "m2",
+          leagueGroupId: "group-rol",
+          startAt: new Date("2026-11-08T10:00:00Z"),
+          isCancelled: false,
+          opponentName: "TSV Bremervörde",
+          isHome: false,
+          homeScoreFull: 29,
+          awayScoreFull: 31,
+          scoreUpdatedAt: laterMetadataUpdate,
+          scoreManuallyEdited: false,
+          hasOfficialScore: true,
+        },
+        {
+          eventId: "m3",
+          leagueGroupId: "group-rol",
+          startAt: new Date("2026-11-15T10:00:00Z"),
+          isCancelled: false,
+          opponentName: "mJSG Buxtehude/ Beckdorf (Bux)",
+          isHome: false,
+          homeScoreFull: 26,
+          awayScoreFull: 31,
+          scoreUpdatedAt: laterMetadataUpdate,
+          scoreManuallyEdited: false,
+          hasOfficialScore: true,
+        },
+        {
+          eventId: "m4",
+          leagueGroupId: "group-rol",
+          startAt: new Date("2026-11-22T10:00:00Z"),
+          isCancelled: false,
+          opponentName: "HL Buchholz 08 - Rosengarten gem.",
+          isHome: false,
+          homeScoreFull: 17,
+          awayScoreFull: 23,
+          // matchDetails.updatedAt nach Tabellen-Sync (z. B. Seed/Deploy/Kader-Änderung)
+          scoreUpdatedAt: laterMetadataUpdate,
+          scoreManuallyEdited: false,
+          hasOfficialScore: true,
+        },
+      ],
+    };
+
+    const service = new StandingsService(repo, new LeagueProviderRegistry());
+    const coach = createViewer("COACH");
+
+    // 1. 4 lokale Spiele = 4 Tabellenspiele, 107:98 Tore identisch -> kein Hinweis
+    const exactMatch = await service.getTeamStandings(coach, "team-1");
+    expect(exactMatch.staleHint).toBeNull();
+
+    // 2. Auch bei unvollständiger lokaler Historie: offizielles, nicht manuell bearbeitetes Spiel -> kein Hinweis
+    repo.teamContext.matches = [repo.teamContext.matches[3]];
+    const partialOfficial = await service.getTeamStandings(coach, "team-1");
+    expect(partialOfficial.staleHint).toBeNull();
+
+    // 3. Echtes 5. Spiel lokal beendet, Tabelle hat erst 4 -> Hinweis erscheint korrekt!
+    repo.teamContext.matches = [
+      ...Array.from({ length: 4 }, (_, i) => ({
+        eventId: `done-${i}`,
+        leagueGroupId: "group-rol",
+        startAt: new Date(`2026-11-0${i + 1}T10:00:00Z`),
+        isCancelled: false,
+        opponentName: `Gegner ${i}`,
+        isHome: true,
+        homeScoreFull: 25,
+        awayScoreFull: 20,
+        scoreUpdatedAt: syncedAt,
+        scoreManuallyEdited: false,
+        hasOfficialScore: true,
+      })),
+      {
+        eventId: "done-5",
+        leagueGroupId: "group-rol",
+        startAt: new Date("2026-12-13T09:00:00Z"),
+        isCancelled: false,
+        opponentName: "JSG Fredenbeck/Stade/Harsefeld (S)",
+        isHome: true,
+        homeScoreFull: 28,
+        awayScoreFull: 27,
+        scoreUpdatedAt: laterMetadataUpdate,
+        scoreManuallyEdited: true,
+        hasOfficialScore: false,
+      },
+    ];
+    const fifthGame = await service.getTeamStandings(coach, "team-1");
+    expect(fifthGame.staleHint?.hasNewerLocalResult).toBe(true);
+    expect(fifthGame.staleHint?.latestLocalMatchScore).toBe("28:27");
+  });
 });

@@ -150,11 +150,11 @@ async function upsertTeamMember(params: {
       primaryPosition: params.primaryPosition ?? null,
       secondaryPosition: params.secondaryPosition ?? null,
       throwingHand: params.throwingHand ?? null,
-      availabilityStatus: params.availabilityStatus ?? "FIT",
+      // Verletzungs-/Verfügbarkeitsstatus ist Nutzerdaten (Eltern/Spieler pflegen ihn) –
+      // ein Re-Seed darf ihn nicht auf FIT zurücksetzen. Nur beim Anlegen setzen.
       teamRoles: params.teamRoles ?? [],
       isMinor: params.isMinor ?? false,
       passNumber: params.passNumber ?? null,
-      injuryNote: params.injuryNote ?? null,
       emergencyContact: params.emergencyContact ?? null,
       email: params.email ?? null,
       phone: params.phone ?? null,

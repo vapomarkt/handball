@@ -16,6 +16,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
+import { ExternalAnchor } from "@/components/ui/external-link";
 import { SelectNative } from "@/components/ui/select-native";
 import { formatGermanDate, formatGermanTime } from "@/domain/date-time";
 import {
@@ -664,15 +665,13 @@ export function CupCompetitionPanel({
           {providerLabel}
         </span>
         {cupOverview.externalUrl && (
-          <a
+          <ExternalAnchor
             href={cupOverview.externalUrl}
-            target="_blank"
-            rel="noopener noreferrer"
             className="inline-flex items-center gap-1 font-semibold text-primary hover:underline"
           >
             <span>Offizielle Pokalseite öffnen</span>
             <ExternalLink className="h-3 w-3" />
-          </a>
+          </ExternalAnchor>
         )}
       </div>
     </div>

@@ -545,7 +545,7 @@ export function BuffetSection({
               <span>Offene Liste kopieren (Chat)</span>
             </DropdownMenuItem>
             <DropdownMenuItem asChild>
-              <Link href={printHref} target="_blank" rel="noreferrer">
+              <Link href={printHref} target="_blank" rel="noopener noreferrer">
                 <Printer className="h-4 w-4 text-muted-foreground" />
                 <span>A4-Druckansicht &amp; Checkliste</span>
               </Link>
@@ -1037,7 +1037,7 @@ export function BuffetSection({
 
           <div className="flex flex-wrap items-center justify-between gap-2">
             <Button asChild size="sm" variant="outline">
-              <Link href={printHref} target="_blank" rel="noreferrer">
+              <Link href={printHref} target="_blank" rel="noopener noreferrer">
                 <Printer className="h-3.5 w-3.5 text-primary" />
                 A4-Preisliste drucken
               </Link>

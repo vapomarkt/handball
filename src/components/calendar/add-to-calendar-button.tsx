@@ -8,6 +8,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { ExternalAnchor } from "@/components/ui/external-link";
 import { formatGermanTime, GERMAN_TIME_ZONE } from "@/domain/date-time";
 import {
   buildGoogleSingleEventUrl,
@@ -102,16 +103,16 @@ export function AddToCalendarButton({
           </a>
         </DropdownMenuItem>
         <DropdownMenuItem asChild>
-          <a href={googleHref} target="_blank" rel="noreferrer">
+          <ExternalAnchor href={googleHref}>
             <ExternalLink className="h-4 w-4 text-muted-foreground" />
             <span>Google Kalender</span>
-          </a>
+          </ExternalAnchor>
         </DropdownMenuItem>
         <DropdownMenuItem asChild>
-          <a href={outlookHref} target="_blank" rel="noreferrer">
+          <ExternalAnchor href={outlookHref}>
             <ExternalLink className="h-4 w-4 text-muted-foreground" />
             <span>Outlook</span>
-          </a>
+          </ExternalAnchor>
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

@@ -845,7 +845,7 @@ function DienstePageContent() {
                             <Link
                               href={printHref}
                               target="_blank"
-                              rel="noreferrer"
+                              rel="noopener noreferrer"
                             >
                               <Printer className="h-3.5 w-3.5 text-primary" />
                               Preisliste

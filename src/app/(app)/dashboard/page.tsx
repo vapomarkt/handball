@@ -53,6 +53,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { CardListSkeleton, EmptyState } from "@/components/ui/empty-state";
+import { ExternalAnchor } from "@/components/ui/external-link";
 import { PageHeader } from "@/components/ui/page-header";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { formatGermanDateTime, formatGermanTime } from "@/domain/date-time";
@@ -1107,10 +1108,8 @@ export default function DashboardPage() {
                     <MapPin className="h-3.5 w-3.5 text-primary shrink-0" />
                     <span>{nextEvent.venue.name}</span>
                     {nextEventMapsHref && (
-                      <a
+                      <ExternalAnchor
                         href={nextEventMapsHref}
-                        target="_blank"
-                        rel="noopener noreferrer"
                         onClick={(e) => e.stopPropagation()}
                         className={cn(
                           CARD_ACTION_LAYER_CLASS,
@@ -1119,7 +1118,7 @@ export default function DashboardPage() {
                       >
                         Route
                         <ExternalLink className="h-3 w-3" />
-                      </a>
+                      </ExternalAnchor>
                     )}
                   </span>
                 )}
@@ -1320,10 +1319,8 @@ export default function DashboardPage() {
                       <MapPin className="h-3.5 w-3.5 text-primary shrink-0" />
                       <span>{nextMatch.venue.name}</span>
                       {nextMatchMapsHref && (
-                        <a
+                        <ExternalAnchor
                           href={nextMatchMapsHref}
-                          target="_blank"
-                          rel="noopener noreferrer"
                           onClick={(e) => e.stopPropagation()}
                           className={cn(
                             CARD_ACTION_LAYER_CLASS,
@@ -1332,7 +1329,7 @@ export default function DashboardPage() {
                         >
                           Route
                           <ExternalLink className="h-3 w-3" />
-                        </a>
+                        </ExternalAnchor>
                       )}
                     </span>
                   )}

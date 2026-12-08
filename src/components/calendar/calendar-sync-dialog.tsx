@@ -32,6 +32,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { ExternalAnchor } from "@/components/ui/external-link";
 import { Label } from "@/components/ui/label";
 import { SelectNative } from "@/components/ui/select-native";
 import { Switch } from "@/components/ui/switch";
@@ -641,14 +642,10 @@ export function CalendarSyncDialog({
                         }
                         className="shrink-0"
                       >
-                        <a
-                          href={settings.urls.googleSubscribeUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                        >
+                        <ExternalAnchor href={settings.urls.googleSubscribeUrl}>
                           <ExternalLink className="h-3.5 w-3.5" />
                           Öffnen
-                        </a>
+                        </ExternalAnchor>
                       </Button>
                     )}
                   </div>
@@ -754,22 +751,18 @@ export function CalendarSyncDialog({
                     ) : (
                       <div className="flex flex-wrap gap-1.5 shrink-0">
                         <Button asChild size="sm" variant="outline">
-                          <a
+                          <ExternalAnchor
                             href={settings.urls.outlookLiveSubscribeUrl}
-                            target="_blank"
-                            rel="noreferrer"
                           >
                             Privat
-                          </a>
+                          </ExternalAnchor>
                         </Button>
                         <Button asChild size="sm" variant="outline">
-                          <a
+                          <ExternalAnchor
                             href={settings.urls.outlookOfficeSubscribeUrl}
-                            target="_blank"
-                            rel="noreferrer"
                           >
                             Beruf (M365)
-                          </a>
+                          </ExternalAnchor>
                         </Button>
                       </div>
                     )}

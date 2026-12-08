@@ -52,6 +52,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { CardListSkeleton, EmptyState } from "@/components/ui/empty-state";
+import { ExternalAnchor } from "@/components/ui/external-link";
 import { FilterChips } from "@/components/ui/filter-chips";
 import { PageHeader } from "@/components/ui/page-header";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -999,10 +1000,8 @@ function TerminePageContent() {
                   )}
 
                   {v.mapsUrl && (
-                    <a
+                    <ExternalAnchor
                       href={v.mapsUrl}
-                      target="_blank"
-                      rel="noreferrer"
                       className={cn(
                         CARD_ACTION_LAYER_CLASS,
                         "inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
@@ -1010,7 +1009,7 @@ function TerminePageContent() {
                     >
                       In Maps öffnen
                       <ExternalLink className="h-3 w-3" />
-                    </a>
+                    </ExternalAnchor>
                   )}
                 </CardContent>
               </Card>

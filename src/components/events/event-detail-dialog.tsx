@@ -26,6 +26,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { ExternalAnchor } from "@/components/ui/external-link";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SelectNative } from "@/components/ui/select-native";
@@ -381,15 +382,13 @@ export function EventDetailDialog({
                   {event.venue.name}
                 </p>
                 {event.venue.mapsUrl && (
-                  <a
+                  <ExternalAnchor
                     href={event.venue.mapsUrl}
-                    target="_blank"
-                    rel="noreferrer"
                     className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
                   >
                     Route
                     <ExternalLink className="h-3 w-3" />
-                  </a>
+                  </ExternalAnchor>
                 )}
               </div>
               {event.venue.address && (

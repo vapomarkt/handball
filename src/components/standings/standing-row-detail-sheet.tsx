@@ -16,6 +16,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { ExternalAnchor } from "@/components/ui/external-link";
 import { formatGermanDate, formatGermanTime } from "@/domain/date-time";
 import {
   STANDING_ENTRY_STATUS_LABELS,
@@ -231,15 +232,13 @@ export function StandingRowDetailSheet({
           {/* Aktionen (ruhig & rollenadaptiv) */}
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
             {row.externalUrl ? (
-              <a
+              <ExternalAnchor
                 href={row.externalUrl}
-                target="_blank"
-                rel="noopener noreferrer"
                 className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted-foreground hover:text-primary transition-colors"
               >
                 <ExternalLink className="h-3.5 w-3.5" />
                 <span>Beim Verband öffnen</span>
-              </a>
+              </ExternalAnchor>
             ) : (
               <span />
             )}

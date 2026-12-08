@@ -179,7 +179,7 @@ export function renderCalendarSetupEmail(params: {
           <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-bottom:16px;">
             <tr>
               <td style="padding-bottom:10px;">
-                <a href="${escapeHtml(params.googleSubscribeUrl)}" style="display:block;text-align:center;padding:12px 16px;border-radius:10px;background:#d95d24;color:#ffffff;font-weight:700;font-size:15px;text-decoration:none;">
+                <a href="${escapeHtml(params.googleSubscribeUrl)}" target="_blank" rel="noopener noreferrer" style="display:block;text-align:center;padding:12px 16px;border-radius:10px;background:#d95d24;color:#ffffff;font-weight:700;font-size:15px;text-decoration:none;">
                   In Google Kalender öffnen
                 </a>
               </td>
@@ -193,14 +193,14 @@ export function renderCalendarSetupEmail(params: {
             </tr>
             <tr>
               <td style="padding-bottom:10px;">
-                <a href="${escapeHtml(params.outlookLiveSubscribeUrl)}" style="display:block;text-align:center;padding:11px 16px;border-radius:10px;border:1px solid #d4d4d8;background:#ffffff;color:#18181b;font-weight:600;font-size:14px;text-decoration:none;">
+                <a href="${escapeHtml(params.outlookLiveSubscribeUrl)}" target="_blank" rel="noopener noreferrer" style="display:block;text-align:center;padding:11px 16px;border-radius:10px;border:1px solid #d4d4d8;background:#ffffff;color:#18181b;font-weight:600;font-size:14px;text-decoration:none;">
                   In Outlook.com abonnieren (Privat)
                 </a>
               </td>
             </tr>
             <tr>
               <td>
-                <a href="${escapeHtml(params.outlookOfficeSubscribeUrl)}" style="display:block;text-align:center;padding:11px 16px;border-radius:10px;border:1px solid #d4d4d8;background:#ffffff;color:#18181b;font-weight:600;font-size:14px;text-decoration:none;">
+                <a href="${escapeHtml(params.outlookOfficeSubscribeUrl)}" target="_blank" rel="noopener noreferrer" style="display:block;text-align:center;padding:11px 16px;border-radius:10px;border:1px solid #d4d4d8;background:#ffffff;color:#18181b;font-weight:600;font-size:14px;text-decoration:none;">
                   In Microsoft 365 abonnieren (Beruf)
                 </a>
               </td>
@@ -213,7 +213,7 @@ export function renderCalendarSetupEmail(params: {
             Öffne diese E-Mail einfach kurz am PC oder Tablet und klicke auf „In Google Kalender öffnen“ – nach wenigen Sekunden siehst du den Kalender automatisch auch in deiner Handy-App.
           </p>
           <p style="margin:0;font-size:12px;line-height:1.5;color:#71717a;">
-            Bitte teile diese E-Mail nicht weiter – der Link enthält deine persönlichen Termine. Du kannst den Link jederzeit in <a href="${escapeHtml(params.appSettingsUrl)}" style="color:#d95d24;">${escapeHtml(BRANDING.appName)}</a> erneuern.
+            Bitte teile diese E-Mail nicht weiter – der Link enthält deine persönlichen Termine. Du kannst den Link jederzeit in <a href="${escapeHtml(params.appSettingsUrl)}" target="_blank" rel="noopener noreferrer" style="color:#d95d24;">${escapeHtml(BRANDING.appName)}</a> erneuern.
           </p>
         </td>
       </tr>
@@ -300,7 +300,7 @@ export function renderShortNoticeEventChangeEmail(params: {
                 : ""
             }
           </div>
-          <a href="${escapeHtml(params.deepLinkUrl)}" style="display:inline-block;padding:11px 18px;border-radius:10px;background:#d95d24;color:#ffffff;font-weight:700;font-size:14px;text-decoration:none;">
+          <a href="${escapeHtml(params.deepLinkUrl)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:11px 18px;border-radius:10px;background:#d95d24;color:#ffffff;font-weight:700;font-size:14px;text-decoration:none;">
             In ${escapeHtml(BRANDING.appName)} öffnen
           </a>
           <p style="margin:16px 0 0 0;font-size:12px;line-height:1.5;color:#71717a;">

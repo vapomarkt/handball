@@ -21,6 +21,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { ExternalAnchor } from "@/components/ui/external-link";
 import { Label } from "@/components/ui/label";
 import { SelectNative } from "@/components/ui/select-native";
 import {
@@ -548,14 +549,10 @@ export function InviteDialog({
                       </Button>
 
                       <Button type="button" size="sm" variant="outline" asChild>
-                        <a
-                          href={buildWhatsAppUrl(inv)}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                        >
+                        <ExternalAnchor href={buildWhatsAppUrl(inv)}>
                           <MessageCircle className="h-3.5 w-3.5 text-emerald-600" />
                           WhatsApp
-                        </a>
+                        </ExternalAnchor>
                       </Button>
 
                       <Button

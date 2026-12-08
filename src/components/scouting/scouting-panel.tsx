@@ -32,6 +32,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { ExternalAnchor } from "@/components/ui/external-link";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SelectNative } from "@/components/ui/select-native";
@@ -679,15 +680,13 @@ export function ScoutingPanel({
                           </Button>
                         )}
                         {note.videoUrl && (
-                          <a
+                          <ExternalAnchor
                             href={note.videoUrl}
-                            target="_blank"
-                            rel="noreferrer"
                             className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
                           >
                             Video-Analyse öffnen
                             <ExternalLink className="h-3 w-3" />
-                          </a>
+                          </ExternalAnchor>
                         )}
                       </div>
                     </CardContent>

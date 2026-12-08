@@ -822,6 +822,7 @@ export default function TrainingPage() {
                                     <Link
                                       href={`/druck/training/${encodeURIComponent(ev.id)}?teamId=${encodeURIComponent(activeTeam.teamId)}`}
                                       target="_blank"
+                                      rel="noopener noreferrer"
                                     >
                                       <Printer className="h-4 w-4 text-muted-foreground" />
                                       <span>Klemmbrett-Zettel drucken (A4)</span>

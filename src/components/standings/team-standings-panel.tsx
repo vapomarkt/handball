@@ -27,6 +27,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { EmptyState } from "@/components/ui/empty-state";
+import { ExternalAnchor } from "@/components/ui/external-link";
 import { SelectNative } from "@/components/ui/select-native";
 import { formatGermanDate, formatGermanTime } from "@/domain/date-time";
 import { COMPETITION_STATUS_LABELS } from "@/domain/schemas/competition";
@@ -870,15 +871,13 @@ export function TeamStandingsPanel({
             Stand: {formatSyncTimestamp(standings.syncedAt)} · {providerLabel}
           </span>
           {standings.group?.externalUrl && (
-            <a
+            <ExternalAnchor
               href={standings.group.externalUrl}
-              target="_blank"
-              rel="noopener noreferrer"
               className="inline-flex items-center gap-1 font-semibold text-primary hover:underline"
             >
               <span>Offizielle Tabelle öffnen</span>
               <ExternalLink className="h-3 w-3" />
-            </a>
+            </ExternalAnchor>
           )}
         </div>
 

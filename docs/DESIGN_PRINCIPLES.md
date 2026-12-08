@@ -130,9 +130,10 @@ Um schleichende Überladung („Feature Creep“) frühzeitig zu stoppen, gelten
 - **Normalzustand = unsichtbar:** Zeige Badges nur für **Abweichungen oder Relevanz** (z. B. `Verletzt`, `Abwesend`, `Harzverbot`, `Abgesagt`, `Noch ohne Login` für Staff) – nicht für jeden Standardzustand (`Spieler`, `Fit`, `Aktiv`) auf jeder einzelnen Zeile.
 - **Overflow-Menü (`···`):** Sekundäre und destruktive Karten-Aktionen (Einladungslink, Eltern-Link, Bearbeiten, Löschen) werden in einem konsistenten `DropdownMenu` gebündelt.
 
-### 3.4 Dialoge, Sheets & Bestätigungen
+### 3.4 Dialoge, Sheets, Links & Bestätigungen
 - **Mobile-first Sheets/Dialoge:** Auf Smartphones fühlen sich Bottom-Sheets/Dialoge mit klarer Fußzeile (1× Abbrechen, 1× Speichern) natürlich an.
 - **Keine `window.confirm()` / `window.alert()`:** Einheitliche Confirm-Dialoge mit klarem Verb (z. B. *„Termin löschen“* statt *„OK“*) und rotem `destructive`-Button.
+- **Externe Links immer im neuen Tab:** Alle externen HTTP(S)-Links (Maps, nuLiga, Video-Analysen, Kalender-Abos, WhatsApp usw.) nutzen `<ExternalAnchor>` aus `src/components/ui/external-link.tsx` (`target="_blank"` + `rel="noopener noreferrer"`) und werden zusätzlich global durch `ExternalLinkGuard` im Root-Layout abgesichert.
 
 ---
 
@@ -142,7 +143,7 @@ Die folgenden Leitplanken sind in der App-Architektur (Web, PWA & Mobile) verbin
 
 | Bereich / Datei | Verbindliche UX-Architektur |
 | --- | --- |
-| **UI-Fundament**<br>`src/components/ui/` | Einheitliche Primitives: ruhige `<Tabs>` (`segmented`/`underline`, nie `bg-primary`), `<DropdownMenu>` (`···`), `<ConfirmDialog>` (0 `window.confirm()`), `<PageHeader>`, `<EmptyState>`, `<CardListSkeleton>` und einzeilige `<FilterChips>`. |
+| **UI-Fundament**<br>`src/components/ui/` | Einheitliche Primitives: ruhige `<Tabs>` (`segmented`/`underline`, nie `bg-primary`), `<DropdownMenu>` (`···`), `<ConfirmDialog>` (0 `window.confirm()`), `<ExternalAnchor>` (externe Links immer im neuen Tab mit `rel="noopener noreferrer"`, zusätzlich abgesichert durch `ExternalLinkGuard` im Root-Layout), `<PageHeader>`, `<EmptyState>`, `<CardListSkeleton>` und einzeilige `<FilterChips>`. |
 | **App-Shell & Navigation**<br>`src/components/layout/app-shell.tsx` | **Max. 5 Mobile-Tabs** (`Start`, `Termine`, `Tabelle`, `Dienste`, `Mehr`-Sheet mit `Team & Kader` an Position 1); Desktop-Sidebar mit `Tabelle` direkt unter `Termine` (und `Team` direkt sichtbar); 2-Elemente-Mobile-Header (Team-Switcher-Menü + Profil); *„Weitere Mannschaft anlegen“* im Team-Switcher-Menü statt als permanenter Sidebar-Button. |
 | **Dashboard**<br>`src/app/(app)/dashboard/page.tsx` | Rollen-modulares Fokus-Dashboard für alle 8 Rollen inkl. automatischer Mehrfachrollen-Komposition (`resolveDashboardRoleProfile`): Spieler starten ganz oben mit **Mein Status** (`Fit` / `Verletzt` / `Abwesend` inkl. optionaler Verletzungs- & Ausfalldetails), gefolgt von **Nächster Termin** (inkl. geteiltem Trainingsthema, Team-Zusagen, Rückmeldefrist, Fahrgemeinschafts-Check & 1-Klick-RSVP) + separatem **Nächstes Punktspiel**, **Team-News & offenen Umfragen**, **eigenen Diensten / Trikotwäsche / Buffet-Zusagen / Tauschgesuchen & Stundenkonto**, kompakter **Kommende Termine**-Schnell-RSVP-Liste (4 Zeilen) sowie **Handball-Saisonform & letztem Ergebnis** (mit Direktlink zu `/tabelle`); Eltern sehen dieselbe Reihenfolge (inkl. Notfallkontakt-Hinweis, Kind-Statusmeldung & Kind-Team-Wechsel); Trainer/Betreuer (`+ Termin`-CTA, Kader-Vorschau, 3er-KPIs, Ausfall-Radar, Orga-Checkliste, Liga-Sync-Änderungen), Kassenwart (Kasse + 1-Klick `Bezahlt`), Vereinshelfer (Stundenkonto + offene Vereinsdienste mit 1-Klick `Übernehmen`), Vereins-Admin (Vereins-Überblick & Heimspieltag-Besetzung). |
 | **Team / Kader**<br>`src/app/(app)/team/page.tsx` | Max. 2 Header-Aktionen (`Spieler hinzufügen` + `···`-Menü für Einladungen, nuLiga-Import & Harz-Regel); Suche + Positions-Dropdown in 1 Zeile; scanbare Kaderzeilen (max. 2–3 Abweichungs-Badges, 0 Inline-Detailboxen); geschützte Profildaten im `MemberDetailDialog`. |

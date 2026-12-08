@@ -43,6 +43,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { ExternalAnchor } from "@/components/ui/external-link";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SelectNative } from "@/components/ui/select-native";
@@ -501,6 +502,7 @@ export function EventTrainingSection({
                   <Link
                     href={`/druck/training/${encodeURIComponent(event.id)}?teamId=${encodeURIComponent(teamId)}`}
                     target="_blank"
+                    rel="noopener noreferrer"
                   >
                     <Printer className="h-4 w-4 text-muted-foreground" />
                     <span>Klemmbrett-Zettel drucken (A4)</span>
@@ -857,15 +859,13 @@ export function EventTrainingSection({
                             </Link>
                           )}
                           {exercise.referenceUrl && (
-                            <a
+                            <ExternalAnchor
                               href={exercise.referenceUrl}
-                              target="_blank"
-                              rel="noreferrer"
                               className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline"
                             >
                               <ExternalLink className="h-3 w-3" />
                               Video / Link
-                            </a>
+                            </ExternalAnchor>
                           )}
                         </div>
                       )}

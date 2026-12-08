@@ -16,7 +16,6 @@ import {
   Plus,
   RefreshCw,
   Trash2,
-  Trophy,
   Users,
   X,
 } from "lucide-react";
@@ -34,7 +33,6 @@ import { ResinBadge } from "@/components/events/resin-badge";
 import { RsvpControls } from "@/components/events/rsvp-controls";
 import { VenueFormDialog } from "@/components/events/venue-form-dialog";
 import { useAppContext } from "@/components/providers/app-context";
-import { TeamStandingsPanel } from "@/components/standings/team-standings-panel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -81,12 +79,13 @@ import {
   resolveLeagueSyncStatus,
 } from "@/domain/services/league-sync-status";
 
-type ActiveTab = "events" | "table" | "venues" | "stats" | "sync";
+type ActiveTab = "events" | "venues" | "stats" | "sync";
+
+function isLegacyStandingsTabParam(param: string | null): boolean {
+  return param === "table" || param === "standings" || param === "tabelle";
+}
 
 function parseInitialTab(param: string | null): ActiveTab {
-  if (param === "table" || param === "standings" || param === "tabelle") {
-    return "table";
-  }
   if (param === "venues" || param === "stats" || param === "sync") {
     return param;
   }
@@ -119,8 +118,19 @@ function TerminePageContent() {
   const eventIdFromUrl = searchParams.get("eventId");
   const actionFromUrl = searchParams.get("action");
   const tabFromUrl = searchParams.get("tab");
+  const competitionIdFromUrl = searchParams.get("competitionId");
   const calendarConnectedParam = searchParams.get("calendarConnected");
   const calendarErrorParam = searchParams.get("calendarError");
+
+  const isLegacyStandingsRedirect = isLegacyStandingsTabParam(tabFromUrl);
+
+  useEffect(() => {
+    if (!isLegacyStandingsRedirect) return;
+    const qs = competitionIdFromUrl
+      ? `?competitionId=${encodeURIComponent(competitionIdFromUrl)}`
+      : "";
+    router.replace(`/tabelle${qs}`);
+  }, [isLegacyStandingsRedirect, competitionIdFromUrl, router]);
 
   const [tabOverride, setTabOverride] = useState<{
     forUrl: string | null;
@@ -183,14 +193,8 @@ function TerminePageContent() {
   const effectiveEventFormOpen =
     eventFormOpen || (isStaff && actionFromUrl === "new");
 
-  const showTableTab =
-    isStaff || standings?.availability === "AVAILABLE";
-
   const effectiveTab: ActiveTab =
-    (!isStaff && (tab === "stats" || tab === "sync")) ||
-    (!showTableTab && tab === "table")
-      ? "events"
-      : tab;
+    !isStaff && (tab === "stats" || tab === "sync") ? "events" : tab;
 
   const sourcesReadyForActiveTeam = Boolean(
     activeTeam && loadedSourcesTeamId === activeTeam.teamId
@@ -452,7 +456,7 @@ function TerminePageContent() {
     router.replace("/termine", { scroll: false });
   }, [calendarConnectedParam, calendarErrorParam, refreshMe, router]);
 
-  if (!activeTeam || !me) return null;
+  if (!activeTeam || !me || isLegacyStandingsRedirect) return null;
 
   const hasActiveCalendar = Boolean(me.calendarSummary?.hasActiveCalendar);
   const showCalendarHint =
@@ -566,7 +570,7 @@ function TerminePageContent() {
         }
       />
 
-      {/* Ruhige Segmented Tabs (max. 3 für Spieler/Eltern, max. 4 für Staff; Liga-Sync im ···-Menü) */}
+      {/* Ruhige Segmented Tabs (2 für Spieler/Eltern, 3 für Staff; Liga-Sync im ···-Menü) */}
       <Tabs
         value={effectiveTab === "sync" ? "events" : effectiveTab}
         onValueChange={(v) => setTab(v as ActiveTab)}
@@ -576,12 +580,6 @@ function TerminePageContent() {
             <Calendar className="h-4 w-4" />
             Termine ({events.length})
           </TabsTrigger>
-          {showTableTab && (
-            <TabsTrigger value="table" data-testid="tab-standings">
-              <Trophy className="h-4 w-4" />
-              Tabelle
-            </TabsTrigger>
-          )}
           <TabsTrigger value="venues">
             <MapPin className="h-4 w-4" />
             {activeTeam.usesResin
@@ -1079,19 +1077,6 @@ function TerminePageContent() {
             )}
           </CardContent>
         </Card>
-      )}
-
-      {/* TAB 2: LIGA-TABELLE */}
-      {effectiveTab === "table" && showTableTab && (
-        <TeamStandingsPanel
-          standings={standings}
-          clubName={activeTeam.clubName}
-          loading={loading}
-          isStaff={isStaff}
-          onStandingsUpdated={setStandings}
-          onOpenLeagueSync={isStaff ? () => setTab("sync") : undefined}
-          onOpenEvent={(eventId) => setSelectedEventId(eventId)}
-        />
       )}
 
       {/* SETUP-ANSICHT: LIGA-IMPORT & AUTO-SYNC (Staff via ···-Menü oder ?tab=sync) */}

@@ -436,9 +436,10 @@ describe("StandingsService & Experten-Anforderungen", () => {
     registry.register(new NuligaProviderAdapter(fetchText));
     const service = new StandingsService(repo, registry);
 
-    await service.syncGroupStandings("group-1");
-
     const nowMs = new Date("2026-12-07T18:00:00Z").getTime();
+    await service.syncGroupStandings("group-1", {
+      now: new Date(nowMs - 60_000),
+    });
     repo.teamContext.matches = [
       {
         eventId: "ev-past",
@@ -653,5 +654,142 @@ describe("StandingsService & Experten-Anforderungen", () => {
     expect(summaryText).toContain(
       "2. Herren (Regionsoberliga Männer): Platz 2/3 · 15:5 Pkt. (+25 · 10 Sp.)"
     );
+  });
+
+  it("liefert Pokalrunden-Übersicht inkl. K.O.-Baum und entkoppelt showStandings=false vom Pokal", async () => {
+    const repo = new InMemoryStandingsRepository();
+    repo.teamContext.showStandings = false;
+    repo.group.name = "Regionspokal Herren";
+    repo.group.standingsStatus = "UNSUPPORTED_COMPETITION";
+    repo.group.standingsSyncedAt = new Date("2026-12-07T17:00:00Z");
+
+    const origFind = repo.findTeamStandingsContext.bind(repo);
+    repo.findTeamStandingsContext = async (teamId: string) => {
+      const ctx = await origFind(teamId);
+      if (!ctx) return null;
+      return {
+        ...ctx,
+        activeCompetitionId: "cup-link-1",
+        competitions: [
+          {
+            id: "cup-link-1",
+            teamId: "team-1",
+            leagueGroupTeamId: "gt-102",
+            leagueGroupId: "group-1",
+            groupName: "Regionspokal Herren",
+            regionName: "Hannover",
+            federationCode: "HVNB",
+            seasonName: "2026/27",
+            officialTeamName: "TSV Musterdorf II",
+            role: "PRIMARY",
+            status: "ACTIVE",
+            phaseType: "CUP",
+            competitionKind: "CUP_KO",
+            origin: "AUTO_DISCOVERY",
+            isManualPrimary: false,
+            hasTable: false,
+            standingsStatus: "UNSUPPORTED_COMPETITION",
+            matchConfidence: 100,
+            firstMatchAt: null,
+            lastMatchAt: null,
+            linkedAt: "2026-10-01T10:00:00.000Z",
+            promotedAt: null,
+            archivedAt: null,
+            acknowledgedByStaffAt: null,
+          },
+        ],
+        groupMatches: [
+          {
+            id: "gm-1",
+            leagueGroupId: "group-1",
+            externalMatchId: "nr-1",
+            matchNumber: "1",
+            roundName: "Halbfinale",
+            roundOrder: 90,
+            bracketSlot: 1,
+            startsAt: new Date("2027-03-01T16:00:00Z"),
+            timeTbd: false,
+            venueName: "Sporthalle Mitte",
+            homeGroupTeamId: "gt-102",
+            awayGroupTeamId: null,
+            homeTeamName: "TSV Musterdorf II",
+            awayTeamName: "SG Nord",
+            status: "FINISHED",
+            homeScoreHalf: 14,
+            awayScoreHalf: 12,
+            homeScoreFull: 29,
+            awayScoreFull: 27,
+            decidedBy: "OVERTIME",
+            winnerSide: "HOME",
+            updatedAt: new Date("2027-03-01T19:00:00Z"),
+          },
+          {
+            id: "gm-2",
+            leagueGroupId: "group-1",
+            externalMatchId: "nr-2",
+            matchNumber: "2",
+            roundName: "Halbfinale",
+            roundOrder: 90,
+            bracketSlot: 2,
+            startsAt: new Date("2027-03-01T18:00:00Z"),
+            timeTbd: false,
+            venueName: "Sporthalle Mitte",
+            homeGroupTeamId: null,
+            awayGroupTeamId: null,
+            homeTeamName: "TV Süd",
+            awayTeamName: "HSG West",
+            status: "FINISHED",
+            homeScoreHalf: 11,
+            awayScoreHalf: 11,
+            homeScoreFull: 25,
+            awayScoreFull: 24,
+            decidedBy: "PENALTIES",
+            winnerSide: "HOME",
+            updatedAt: new Date("2027-03-01T20:00:00Z"),
+          },
+          {
+            id: "gm-3",
+            leagueGroupId: "group-1",
+            externalMatchId: "nr-3",
+            matchNumber: "3",
+            roundName: "Finale",
+            roundOrder: 100,
+            bracketSlot: 1,
+            startsAt: new Date("2027-03-02T17:00:00Z"),
+            timeTbd: false,
+            venueName: "Sporthalle Mitte",
+            homeGroupTeamId: "gt-102",
+            awayGroupTeamId: null,
+            homeTeamName: "TSV Musterdorf II",
+            awayTeamName: "TV Süd",
+            status: "SCHEDULED",
+            homeScoreHalf: null,
+            awayScoreHalf: null,
+            homeScoreFull: null,
+            awayScoreFull: null,
+            decidedBy: "REGULAR",
+            winnerSide: null,
+            updatedAt: new Date("2027-03-01T20:30:00Z"),
+          },
+        ],
+      };
+    };
+
+    const registry = new LeagueProviderRegistry();
+    const service = new StandingsService(repo, registry);
+
+    // Auch für PLAYER mit showStandings=false bleiben Pokalrunden & K.O.-Baum sichtbar!
+    const playerView = await service.getTeamStandings(
+      createViewer("PLAYER"),
+      "team-1"
+    );
+    expect(playerView.availability).toBe("HIDDEN_BY_TEAM");
+    expect(playerView.rows).toHaveLength(0);
+    expect(playerView.cupOverview).not.toBeNull();
+    expect(playerView.cupOverview?.canRenderBracket).toBe(true);
+    expect(playerView.cupOverview?.statusSummary).toBe("Im Finale");
+    expect(playerView.cupOverview?.rounds).toHaveLength(2);
+    expect(playerView.cupOverview?.ownMatches).toHaveLength(2);
+    expect(playerView.cupOverview?.isOwnMatchesOnly).toBe(false);
   });
 });

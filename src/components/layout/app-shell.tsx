@@ -19,6 +19,7 @@ import {
   Plus,
   Settings,
   Sun,
+  Trophy,
   Users,
   Waypoints,
 } from "lucide-react";
@@ -69,6 +70,39 @@ const PRIMARY_MOBILE_TABS = [
     tourId: "nav-termine",
   },
   {
+    href: "/tabelle",
+    label: "Tabelle",
+    icon: Trophy,
+    tourId: "nav-tabelle",
+  },
+  {
+    href: "/dienste",
+    label: "Dienste",
+    icon: ClipboardList,
+    tourId: "nav-dienste",
+  },
+] as const;
+
+const DESKTOP_PRIMARY_NAV = [
+  {
+    href: "/dashboard",
+    label: "Start",
+    icon: LayoutDashboard,
+    tourId: "nav-dashboard",
+  },
+  {
+    href: "/termine",
+    label: "Termine",
+    icon: Calendar,
+    tourId: "nav-termine",
+  },
+  {
+    href: "/tabelle",
+    label: "Tabelle",
+    icon: Trophy,
+    tourId: "nav-tabelle",
+  },
+  {
     href: "/team",
     label: "Team",
     icon: Users,
@@ -82,7 +116,14 @@ const PRIMARY_MOBILE_TABS = [
   },
 ] as const;
 
-const MORE_ROUTES = ["/kasse", "/training", "/taktik", "/verwaltung", "/profil"];
+const MORE_ROUTES = [
+  "/team",
+  "/kasse",
+  "/training",
+  "/taktik",
+  "/verwaltung",
+  "/profil",
+];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -236,7 +277,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           aria-label="Hauptnavigation"
         >
           <div className="space-y-0.5">
-            {PRIMARY_MOBILE_TABS.map((item) => {
+            {DESKTOP_PRIMARY_NAV.map((item) => {
               const Icon = item.icon;
               const active =
                 pathname === item.href || pathname.startsWith(`${item.href}/`);
@@ -526,6 +567,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             )}
           </DialogHeader>
           <div className="space-y-1.5">
+            <Link
+              href="/team"
+              onClick={() => setMoreOpen(false)}
+              className={cn(
+                "flex min-h-11 items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold transition-colors",
+                pathname === "/team" || pathname.startsWith("/team/")
+                  ? "bg-primary/12 text-primary"
+                  : "hover:bg-muted text-foreground"
+              )}
+            >
+              <Users className="h-4 w-4 shrink-0 text-primary" />
+              <span>Team &amp; Kader</span>
+            </Link>
+
             <Link
               href="/kasse"
               onClick={() => setMoreOpen(false)}

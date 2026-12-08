@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import {
   AlertCircle,
   Check,
@@ -47,6 +48,7 @@ interface TeamStandingsPanelProps {
   loading?: boolean;
   isStaff: boolean;
   compact?: boolean;
+  hideHeaderActions?: boolean;
   onStandingsUpdated?: (updated: TeamStandingsOverviewDTO) => void;
   onOpenLeagueSync?: () => void;
   onOpenEvent?: (eventId: string) => void;
@@ -69,6 +71,7 @@ export function TeamStandingsPanel({
   loading = false,
   isStaff,
   compact = false,
+  hideHeaderActions = false,
   onStandingsUpdated,
   onOpenLeagueSync,
   onOpenEvent,
@@ -215,8 +218,16 @@ export function TeamStandingsPanel({
   }
 
   const tableCompetitions = (standings.competitions ?? []).filter(
-    (c) => c.hasTable && c.status !== "DISMISSED" && c.status !== "PENDING_REVIEW"
+    (c) =>
+      c.phaseType !== "CUP" &&
+      c.hasTable &&
+      c.status !== "DISMISSED" &&
+      c.status !== "PENDING_REVIEW"
   );
+  const primaryLeagueCompetition =
+    tableCompetitions.find((c) => c.role === "PRIMARY") ??
+    tableCompetitions[0] ??
+    null;
   const pendingTransitions = isStaff && !compact ? (standings.pendingTransitions ?? []) : [];
   const recentAutoTransition =
     isStaff && !compact ? (standings.recentAutoTransition ?? null) : null;
@@ -349,11 +360,29 @@ export function TeamStandingsPanel({
   // Leere / nicht anwendbare Zustände sauber & ehrlich abbilden
   if (standings.rows.length === 0) {
     const emptyContent =
-      standings.availability === "NOT_APPLICABLE_YOUTH" ? (
+      standings.availability === "HIDDEN_BY_TEAM" ? (
+        <EmptyState
+          icon={<Trophy className="h-5 w-5" />}
+          title="Ohne Liga-Tabelle"
+          description="Für diese Mannschaft ist die Liga-Tabelle aktuell bewusst ausgeblendet – im Fokus stehen Spielspaß und Entwicklung."
+          action={
+            <Button variant="outline" asChild>
+              <Link href="/termine">Zu den Terminen</Link>
+            </Button>
+          }
+        />
+      ) : standings.availability === "NOT_APPLICABLE_YOUTH" ? (
         <EmptyState
           icon={<Trophy className="h-5 w-5" />}
           title="Ohne offizielle Wertungstabelle"
           description="Im Kinderhandball bzw. bei Spielfesten führt der Verband bewusst keine offizielle Tabelle."
+          action={
+            !compact ? (
+              <Button variant="outline" asChild>
+                <Link href="/termine">Zu den Terminen</Link>
+              </Button>
+            ) : undefined
+          }
         />
       ) : standings.availability === "UNSUPPORTED_COMPETITION" ? (
         <EmptyState
@@ -520,7 +549,7 @@ export function TeamStandingsPanel({
                 </div>
               )}
 
-              {isStaff && !compact && (
+              {isStaff && !compact && !hideHeaderActions && (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button
@@ -568,12 +597,31 @@ export function TeamStandingsPanel({
             </div>
           </div>
 
-          {/* Ruhiger Wettbewerbs-Umschalter: NUR wenn >= 2 Tabellen existieren (z. B. Rückrunde + archivierte Vorrunde) */}
+          {/* Ruhiger Wettbewerbs-Umschalter: NUR wenn >= 2 Liga-Tabellen existieren (z. B. Rückrunde + archivierte Vorrunde) */}
           {!compact && tableCompetitions.length >= 2 && (
-            <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-border pt-2.5">
-              <span className="text-xs text-muted-foreground">
-                Saisonphase:
-              </span>
+            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5">
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-muted-foreground">
+                  Saisonphase:
+                </span>
+                {primaryLeagueCompetition &&
+                  standings.activeCompetitionId &&
+                  standings.activeCompetitionId !==
+                    primaryLeagueCompetition.id && (
+                    <button
+                      type="button"
+                      disabled={switchingCompetition}
+                      onClick={() =>
+                        void handleSelectCompetition(
+                          primaryLeagueCompetition.id
+                        )
+                      }
+                      className="text-xs font-semibold text-primary hover:underline cursor-pointer"
+                    >
+                      Zur aktuellen Staffel
+                    </button>
+                  )}
+              </div>
               <SelectNative
                 aria-label="Wettbewerb auswählen"
                 value={standings.activeCompetitionId ?? ""}
@@ -590,11 +638,15 @@ export function TeamStandingsPanel({
             </div>
           )}
 
-          {/* Nächster Gegner als ruhige 1-Zeile (wenn bekannt) */}
+          {/* Nächster Gegner als ruhige, klickbare 1-Zeile (öffnet direkt Gegner-Details & Scouting) */}
           {standings.nextOpponentStanding && (
-            <p className="mt-2.5 border-t border-border pt-2 text-xs text-muted-foreground">
+            <button
+              type="button"
+              onClick={() => setSelectedRow(standings.nextOpponentStanding)}
+              className="mt-2.5 block w-full border-t border-border pt-2 text-left text-xs text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+            >
               Nächstes Spiel:{" "}
-              <span className="font-semibold text-foreground">
+              <span className="font-semibold text-foreground underline-offset-2 hover:underline">
                 {standings.nextOpponentStanding.teamName}
               </span>
               {standings.nextOpponentStanding.rank !== null
@@ -608,7 +660,7 @@ export function TeamStandingsPanel({
                     standings.nextOpponentStanding.nextMatchAt
                   )} Uhr`
                 : ""}
-            </p>
+            </button>
           )}
         </CardContent>
       </Card>

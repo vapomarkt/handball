@@ -195,6 +195,23 @@ enum TeamCompetitionLinkOrigin {
   AUTO_TRANSITION
 }
 
+enum LeagueGroupMatchStatus {
+  SCHEDULED
+  FINISHED
+  CANCELLED
+  POSTPONED
+  BYE
+  FORFEIT
+}
+
+enum MatchDecidedBy {
+  REGULAR
+  OVERTIME
+  PENALTIES
+  FORFEIT
+  BYE
+}
+
 // ============================================================================
 // Enums (Meilenstein 3)
 // ============================================================================
@@ -1389,11 +1406,14 @@ model LeagueGroup {
   standingsStatus   LeagueStandingsStatus @default(UNAVAILABLE)
   standingsSyncedAt DateTime?
   standingsError    String?
+  matchesSyncedAt   DateTime?
+  matchesError      String?
   createdAt         DateTime              @default(now())
   updatedAt         DateTime              @updatedAt
 
   teams            LeagueGroupTeam[]
   standings        LeagueGroupStanding[]
+  matches          LeagueGroupMatch[]
   competitionLinks TeamCompetitionLink[]
 
   @@index([countryCode, federationCode, seasonName, ageGroup, gender])
@@ -1422,6 +1442,8 @@ model LeagueGroupTeam {
   linkedTeams         Team[]
   leagueImportSources LeagueImportSource[]
   standings           LeagueGroupStanding[]
+  homeMatches         LeagueGroupMatch[]    @relation("GroupMatchHomeTeam")
+  awayMatches         LeagueGroupMatch[]    @relation("GroupMatchAwayTeam")
   competitionLinks    TeamCompetitionLink[]
 
   @@unique([leagueGroupId, externalTeamId])
@@ -1460,6 +1482,41 @@ model LeagueGroupStanding {
   @@index([leagueGroupId, position])
   @@index([leagueGroupTeamId])
   @@map("league_group_standing")
+}
+
+model LeagueGroupMatch {
+  id              String                 @id @default(cuid())
+  leagueGroupId   String
+  leagueGroup     LeagueGroup            @relation(fields: [leagueGroupId], references: [id], onDelete: Cascade)
+  externalMatchId String
+  matchNumber     String?
+  roundName       String?
+  roundOrder      Int?
+  bracketSlot     Int?
+  startsAt        DateTime?
+  timeTbd         Boolean                @default(false)
+  venueName       String?
+  homeGroupTeamId String?
+  homeGroupTeam   LeagueGroupTeam?       @relation("GroupMatchHomeTeam", fields: [homeGroupTeamId], references: [id], onDelete: SetNull)
+  awayGroupTeamId String?
+  awayGroupTeam   LeagueGroupTeam?       @relation("GroupMatchAwayTeam", fields: [awayGroupTeamId], references: [id], onDelete: SetNull)
+  homeTeamName    String
+  awayTeamName    String
+  status          LeagueGroupMatchStatus @default(SCHEDULED)
+  homeScoreHalf   Int?
+  awayScoreHalf   Int?
+  homeScoreFull   Int?
+  awayScoreFull   Int?
+  decidedBy       MatchDecidedBy         @default(REGULAR)
+  winnerSide      String?
+  updatedAt       DateTime               @updatedAt
+
+  @@unique([leagueGroupId, externalMatchId])
+  @@index([leagueGroupId, roundOrder, startsAt])
+  @@index([leagueGroupId, startsAt])
+  @@index([homeGroupTeamId])
+  @@index([awayGroupTeamId])
+  @@map("league_group_match")
 }
 
 model TeamCompetitionLink {

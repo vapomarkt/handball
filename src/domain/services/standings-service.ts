@@ -2,9 +2,11 @@ import { LeagueProviderRegistry } from "../adapters/league-data-provider";
 import type {
   ClubTeamStandingsRecord,
   StandingsRepository,
+  StoredLeagueGroupMatchRow,
   StoredLeagueGroupStandingRow,
   TeamMatchSnapshotForStandings,
   TeamStandingsContextRecord,
+  UpsertLeagueGroupMatchInput,
   UpsertLeagueGroupStandingRowInput,
 } from "../adapters/standings-repository";
 import { DomainError } from "../errors";
@@ -19,6 +21,9 @@ import type { LeagueAgeGroup } from "../schemas/league-catalog";
 import {
   type ClubStandingsOverviewDTO,
   type ClubTeamStandingSummaryDTO,
+  type CompetitionMatchDTO,
+  type CupOverviewDTO,
+  type CupRoundDTO,
   type LeagueStandingRowDTO,
   type StandingDirectMatchDTO,
   type StandingsStaleHintDTO,
@@ -28,11 +33,18 @@ import {
   type TeamStandingsOverviewDTO,
   UpdateTeamStandingsSettingsSchema,
 } from "../schemas/standings";
+import {
+  canRenderKnockoutBracket,
+  deriveCupStatusSummary,
+  normalizeCupRound,
+} from "./nuliga-group-matches-parser";
+import { toBerlinDateKey } from "./nuliga-match-results";
 import { teamNamesMatch } from "./nuliga-opponent-players";
 
 const UPCOMING_CUTOFF_MS = 2 * 60 * 60 * 1000;
 const STALE_CLUB_SYNC_MS = 48 * 60 * 60 * 1000;
 const MANUAL_REFRESH_COOLDOWN_MS = 5 * 60 * 1000;
+const READ_TIME_PROMOTION_LEAD_MS = 3 * 24 * 60 * 60 * 1000;
 
 export function isYouthNoTableAgeGroup(
   ageGroup: LeagueAgeGroup | null | undefined
@@ -139,7 +151,7 @@ export function computeHeadToHeadHint(
     const m = finished[0];
     const diff = m.ownScore! - m.opponentScore!;
     if (diff > 0) {
-      return `Hinspiel ${m.ownScore}:${m.opponentScore} gewonnen (+${diff}) · im Rückspiel reichen bis zu ${diff - 1} Tore Differenz (bzw. Auswärtstor-Regel) für den direkten Vergleich.`;
+      return `Hinspiel ${m.ownScore}:${m.opponentScore} gewonnen (+${diff}) · im Rückspiel reicht eine Niederlage mit max. ${diff - 1} ${diff - 1 === 1 ? "Tor" : "Toren"} für den direkten Vergleich (bei gleicher Tordifferenz gilt die Verbands-Durchführungsbestimmung).`;
     }
     if (diff < 0) {
       const deficit = Math.abs(diff);
@@ -290,13 +302,142 @@ export interface StandingsSyncPort {
     leagueGroupId: string,
     options?: { bestEffort?: boolean; now?: Date }
   ): Promise<void>;
+  syncGroupMatches?(
+    leagueGroupId: string,
+    options?: { bestEffort?: boolean; now?: Date }
+  ): Promise<void>;
+}
+
+function isOwnGroupMatchSide(
+  teamId: string | null,
+  teamName: string,
+  ownHints: {
+    leagueGroupTeamId?: string | null;
+    candidates: readonly string[];
+  }
+): boolean {
+  if (ownHints.leagueGroupTeamId && teamId === ownHints.leagueGroupTeamId) {
+    return true;
+  }
+  return ownHints.candidates.some((c) => teamNamesMatch(teamName, c));
+}
+
+function mapLocalMatchToCompetitionMatch(
+  m: TeamMatchSnapshotForStandings,
+  ownTeamLabel: string,
+  defaultRound: { roundName: string | null; roundOrder: number | null }
+): CompetitionMatchDTO {
+  const hasScore = m.homeScoreFull !== null && m.awayScoreFull !== null;
+  const homeTeamName = m.isHome ? ownTeamLabel : m.opponentName;
+  const awayTeamName = m.isHome ? m.opponentName : ownTeamLabel;
+  const winnerSide: "HOME" | "AWAY" | null =
+    hasScore && m.homeScoreFull !== m.awayScoreFull
+      ? m.homeScoreFull! > m.awayScoreFull!
+        ? "HOME"
+        : "AWAY"
+      : null;
+
+  return {
+    id: `local-${m.eventId}`,
+    externalMatchId: null,
+    eventId: m.eventId,
+    matchNumber: null,
+    roundName: defaultRound.roundName,
+    roundOrder: defaultRound.roundOrder,
+    bracketSlot: null,
+    startsAt: m.startAt.toISOString(),
+    timeTbd: false,
+    venueName: m.venueName ?? null,
+    homeTeamName,
+    awayTeamName,
+    isOwnMatch: true,
+    isOwnHome: m.isHome,
+    status: m.isCancelled ? "CANCELLED" : hasScore ? "FINISHED" : "SCHEDULED",
+    homeScoreHalf: m.homeScoreHalf ?? null,
+    awayScoreHalf: m.awayScoreHalf ?? null,
+    homeScoreFull: m.homeScoreFull,
+    awayScoreFull: m.awayScoreFull,
+    decidedBy: "REGULAR",
+    winnerSide,
+  };
+}
+
+function findMatchingLocalEventId(
+  gm: StoredLeagueGroupMatchRow,
+  isOwnHome: boolean,
+  localMatches: readonly TeamMatchSnapshotForStandings[]
+): string | null {
+  const opponentName = isOwnHome ? gm.awayTeamName : gm.homeTeamName;
+  const gmDateKey = gm.startsAt ? toBerlinDateKey(gm.startsAt) : null;
+
+  const exactDate = gmDateKey
+    ? localMatches.find(
+        (m) =>
+          toBerlinDateKey(m.startAt) === gmDateKey &&
+          teamNamesMatch(m.opponentName, opponentName)
+      )
+    : undefined;
+  if (exactDate) return exactDate.eventId;
+
+  const byOpponent = localMatches.find(
+    (m) =>
+      m.isHome === isOwnHome && teamNamesMatch(m.opponentName, opponentName)
+  );
+  return byOpponent?.eventId ?? null;
+}
+
+function buildCupRoundsFromMatches(
+  matches: readonly CompetitionMatchDTO[],
+  fallbackRoundName: string
+): CupRoundDTO[] {
+  const map = new Map<
+    string,
+    {
+      roundKey: string;
+      roundName: string;
+      roundOrder: number;
+      matches: CompetitionMatchDTO[];
+    }
+  >();
+
+  for (const m of matches) {
+    const roundName = m.roundName?.trim() || fallbackRoundName;
+    const roundOrder = m.roundOrder ?? 50;
+    const roundKey = `${roundOrder}:${roundName.toLowerCase()}`;
+    let bucket = map.get(roundKey);
+    if (!bucket) {
+      bucket = { roundKey, roundName, roundOrder, matches: [] };
+      map.set(roundKey, bucket);
+    }
+    bucket.matches.push(m);
+  }
+
+  return Array.from(map.values())
+    .sort((a, b) => a.roundOrder - b.roundOrder)
+    .map((bucket) => ({
+      roundKey: bucket.roundKey,
+      roundName: bucket.roundName,
+      roundOrder: bucket.roundOrder,
+      matches: [...bucket.matches].sort((a, b) => {
+        const slotDiff = (a.bracketSlot ?? 999) - (b.bracketSlot ?? 999);
+        if (slotDiff !== 0) return slotDiff;
+        return (a.startsAt ?? "").localeCompare(b.startsAt ?? "");
+      }),
+      hasOwnMatch: bucket.matches.some((m) => m.isOwnMatch),
+    }));
 }
 
 export class StandingsService implements StandingsSyncPort {
+  private primaryReevaluator?: (teamId: string) => Promise<void>;
+
   constructor(
     private readonly repo: StandingsRepository,
     private readonly providerRegistry: LeagueProviderRegistry
   ) {}
+
+  setPrimaryReevaluator(fn: (teamId: string) => Promise<void>): void {
+    this.primaryReevaluator = fn;
+  }
 
   async syncGroupStandings(
     leagueGroupId: string,
@@ -413,6 +554,101 @@ export class StandingsService implements StandingsSyncPort {
     }
   }
 
+  async syncGroupMatches(
+    leagueGroupId: string,
+    options?: { bestEffort?: boolean; now?: Date }
+  ): Promise<void> {
+    if (!this.repo.replaceGroupMatches || !this.repo.recordGroupMatchesError) {
+      return;
+    }
+    const group = await this.repo.findGroupForStandingsSync(leagueGroupId);
+    if (!group) return;
+    const syncedAt = options?.now ?? new Date();
+
+    const provider = this.providerRegistry.get(group.externalProvider);
+    if (!provider || !provider.fetchGroupMatches) {
+      return;
+    }
+
+    try {
+      const sampleTeamUrl =
+        group.teams.find((t) => Boolean(t.externalUrl))?.externalUrl ?? null;
+
+      const fetched = await provider.fetchGroupMatches({
+        groupId: group.id,
+        groupName: group.name,
+        seasonName: group.seasonName,
+        federationCode: group.federationCode,
+        externalGroupId: group.externalGroupId,
+        externalUrl: group.externalUrl,
+        sampleTeamUrl,
+      });
+
+      const byExternalId = new Map(
+        group.teams.map((t) => [t.externalTeamId, t.id] as const)
+      );
+      const resolveGroupTeamId = (
+        externalId: string | null | undefined,
+        teamName: string
+      ): string | null => {
+        if (externalId && byExternalId.has(externalId)) {
+          return byExternalId.get(externalId) ?? null;
+        }
+        const byName = group.teams.find(
+          (t) =>
+            teamNamesMatch(t.name, teamName) ||
+            teamNamesMatch(t.clubName, teamName)
+        );
+        return byName?.id ?? null;
+      };
+
+      const mappedMatches: UpsertLeagueGroupMatchInput[] = fetched.matches.map(
+        (m) => ({
+          externalMatchId: m.externalMatchId,
+          matchNumber: m.matchNumber ?? null,
+          roundName: m.roundName ?? null,
+          roundOrder: m.roundOrder ?? null,
+          bracketSlot: m.bracketSlot ?? null,
+          startsAt: m.startsAt ?? null,
+          timeTbd: m.timeTbd ?? false,
+          venueName: m.venueName ?? null,
+          homeGroupTeamId: resolveGroupTeamId(
+            m.homeExternalTeamId,
+            m.homeTeamName
+          ),
+          awayGroupTeamId: resolveGroupTeamId(
+            m.awayExternalTeamId,
+            m.awayTeamName
+          ),
+          homeTeamName: m.homeTeamName,
+          awayTeamName: m.awayTeamName,
+          status: m.status,
+          homeScoreHalf: m.homeScoreHalf ?? null,
+          awayScoreHalf: m.awayScoreHalf ?? null,
+          homeScoreFull: m.homeScoreFull ?? null,
+          awayScoreFull: m.awayScoreFull ?? null,
+          decidedBy: m.decidedBy,
+          winnerSide: m.winnerSide ?? null,
+        })
+      );
+
+      await this.repo.replaceGroupMatches({
+        leagueGroupId: group.id,
+        syncedAt,
+        matches: mappedMatches,
+      });
+    } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : "Pokal-/Spielrunden-Abruf fehlgeschlagen.";
+      await this.repo.recordGroupMatchesError(group.id, message);
+      if (!options?.bestEffort) {
+        throw err;
+      }
+    }
+  }
+
   async getTeamStandings(
     viewer: ViewerContext,
     teamId: string,
@@ -438,11 +674,45 @@ export class StandingsService implements StandingsSyncPort {
       throw DomainError.forbidden("Kein Zugriff auf diese Mannschaft.");
     }
 
+    // Leichtgewichtiger Read-Time-Check: Falls kein expliziter Wettbewerb angefordert wurde
+    // und eine UPCOMING-Folgephase das 3-Tage-Vorlauffenster erreicht hat (oder PRIMARY abgeschlossen ist),
+    // einmalig sauber neu bewerten, damit man immer direkt in der aktuellen Staffel landet.
+    if (!options.competitionId && this.primaryReevaluator && ctx.competitions?.length) {
+      const upcomingReady = ctx.competitions.some(
+        (c) =>
+          c.status === "UPCOMING" &&
+          c.phaseType !== "CUP" &&
+          (c.firstMatchAt === null ||
+            new Date(c.firstMatchAt).getTime() <=
+              options.nowMs + READ_TIME_PROMOTION_LEAD_MS)
+      );
+      if (upcomingReady) {
+        try {
+          await this.primaryReevaluator(teamId);
+          const reevaluated = await this.repo.findTeamStandingsContext(teamId, {
+            competitionId: null,
+          });
+          if (reevaluated) ctx = reevaluated;
+        } catch {
+          // Best effort – bestehender Kontext bleibt nutzbar
+        }
+      }
+    }
+
     // Einmaliger Best-Effort-Erstbezug (inkl. einmaliger Selbstheilung bei altem 404-Fehler)
     const initialGroup = ctx.leagueGroupTeam?.group;
+    const currentActiveCompetitionId = ctx.activeCompetitionId;
+    const activeCompetitionLink = ctx.competitions?.find(
+      (c) => c.id === currentActiveCompetitionId
+    );
+    const isCupCompetition =
+      activeCompetitionLink?.phaseType === "CUP" ||
+      initialGroup?.standingsStatus === "UNSUPPORTED_COMPETITION";
     const isRetryableLegacy404 =
       initialGroup?.standingsError ===
       "Abruf der Liga-Quelle fehlgeschlagen (HTTP 404).";
+
+    let didSync = false;
     if (
       initialGroup &&
       !initialGroup.standingsSyncedAt &&
@@ -456,6 +726,26 @@ export class StandingsService implements StandingsSyncPort {
         bestEffort: true,
         now: new Date(options.nowMs),
       });
+      didSync = true;
+    }
+
+    // Erstbezug aller Pokalrunden-Paarungen bei CUP-Wettbewerben
+    if (
+      initialGroup &&
+      isCupCompetition &&
+      !initialGroup.matchesSyncedAt &&
+      !initialGroup.matchesError &&
+      (ctx.groupMatches?.length ?? 0) === 0 &&
+      this.providerRegistry.get(initialGroup.externalProvider)?.fetchGroupMatches
+    ) {
+      await this.syncGroupMatches(initialGroup.id, {
+        bestEffort: true,
+        now: new Date(options.nowMs),
+      });
+      didSync = true;
+    }
+
+    if (didSync) {
       const reloaded = await this.repo.findTeamStandingsContext(teamId, {
         competitionId: options.competitionId,
       });
@@ -500,16 +790,29 @@ export class StandingsService implements StandingsSyncPort {
       );
     }
 
+    const activeComp = ctx.competitions?.find(
+      (c) => c.id === ctx.activeCompetitionId
+    );
+    const isCup =
+      activeComp?.phaseType === "CUP" ||
+      group.standingsStatus === "UNSUPPORTED_COMPETITION";
+    const latestSyncDate =
+      isCup && group.matchesSyncedAt
+        ? group.standingsSyncedAt &&
+          group.standingsSyncedAt.getTime() > group.matchesSyncedAt.getTime()
+          ? group.standingsSyncedAt
+          : group.matchesSyncedAt
+        : group.standingsSyncedAt;
+
     if (
-      group.standingsSyncedAt &&
-      options.nowMs - group.standingsSyncedAt.getTime() <
-        MANUAL_REFRESH_COOLDOWN_MS
+      latestSyncDate &&
+      options.nowMs - latestSyncDate.getTime() < MANUAL_REFRESH_COOLDOWN_MS
     ) {
       const waitMinutes = Math.max(
         1,
         Math.ceil(
           (MANUAL_REFRESH_COOLDOWN_MS -
-            (options.nowMs - group.standingsSyncedAt.getTime())) /
+            (options.nowMs - latestSyncDate.getTime())) /
             60_000
         )
       );
@@ -519,9 +822,17 @@ export class StandingsService implements StandingsSyncPort {
     }
 
     await this.syncGroupStandings(group.id, {
-      bestEffort: false,
+      bestEffort: isCup,
       now: new Date(options.nowMs),
     });
+
+    if (isCup) {
+      await this.syncGroupMatches(group.id, {
+        bestEffort: false,
+        now: new Date(options.nowMs),
+      });
+    }
+
     const refreshed = await this.repo.findTeamStandingsContext(teamId, {
       competitionId: options.competitionId,
     });
@@ -628,7 +939,12 @@ export class StandingsService implements StandingsSyncPort {
         ? visibleCompetitions.find((c) => c.id === ctx.activeCompetitionId)
         : null) ??
       visibleCompetitions.find((c) => c.role === "PRIMARY") ??
+      visibleCompetitions[0] ??
       null;
+
+    const isCupActive =
+      activeCompetition?.phaseType === "CUP" ||
+      group?.standingsStatus === "UNSUPPORTED_COMPETITION";
 
     // Letzter unbestätigter automatischer Übergang (nur für Staff zum einfachen Prüfen/Korrigieren)
     const recentAutoTransition = viewerIsStaff
@@ -650,6 +966,126 @@ export class StandingsService implements StandingsSyncPort {
       pendingTransitions,
       recentAutoTransition,
     };
+
+    // Spiele sauber auf diesen Wettbewerb eingrenzen (für CUP strikt per leagueGroupId!)
+    const strictGroupMatches = group
+      ? ctx.matches.filter((m) => m.leagueGroupId === group.id)
+      : [];
+    const hasScopedMatches = strictGroupMatches.length > 0;
+    const scopedMatches = group
+      ? isCupActive
+        ? strictGroupMatches
+        : hasScopedMatches
+          ? ctx.matches.filter(
+              (m) =>
+                m.leagueGroupId === group.id ||
+                m.leagueGroupId === null ||
+                m.leagueGroupId === undefined
+            )
+          : ctx.matches
+      : [];
+
+    const ownTeamDisplayName =
+      ctx.leagueGroupTeam?.name || ctx.teamNameMatchHint || ctx.teamName;
+    const ownNameCandidates = [
+      ctx.leagueGroupTeam?.name,
+      ctx.teamNameMatchHint,
+      ctx.teamName,
+    ].filter((n): n is string => Boolean(n && n.trim().length > 0));
+
+    const defaultRoundInfo = normalizeCupRound(group?.name);
+    const ownCompetitionMatches: CompetitionMatchDTO[] = scopedMatches.map((m) =>
+      mapLocalMatchToCompetitionMatch(m, ownTeamDisplayName, defaultRoundInfo)
+    );
+
+    const hasGroupTableVisible =
+      Boolean(group) &&
+      group!.standingsStatus === "AVAILABLE" &&
+      ctx.rows.length > 0 &&
+      (ctx.showStandings || viewerIsStaff);
+
+    let cupOverview: CupOverviewDTO | null = null;
+    if (group && (isCupActive || (ctx.groupMatches?.length ?? 0) > 0)) {
+      const storedGroupMatches = ctx.groupMatches ?? [];
+      const hasSyncedGroupMatches = storedGroupMatches.length > 0;
+
+      const mappedCupMatches: CompetitionMatchDTO[] = hasSyncedGroupMatches
+        ? storedGroupMatches.map((gm) => {
+            const ownIsHome = isOwnGroupMatchSide(
+              gm.homeGroupTeamId,
+              gm.homeTeamName,
+              {
+                leagueGroupTeamId: ctx.leagueGroupTeam?.id,
+                candidates: ownNameCandidates,
+              }
+            );
+            const ownIsAway =
+              !ownIsHome &&
+              isOwnGroupMatchSide(gm.awayGroupTeamId, gm.awayTeamName, {
+                leagueGroupTeamId: ctx.leagueGroupTeam?.id,
+                candidates: ownNameCandidates,
+              });
+            const isOwnMatch = ownIsHome || ownIsAway;
+            const linkedEventId = isOwnMatch
+              ? findMatchingLocalEventId(gm, ownIsHome, scopedMatches)
+              : null;
+
+            return {
+              id: gm.id,
+              externalMatchId: gm.externalMatchId,
+              eventId: linkedEventId,
+              matchNumber: gm.matchNumber,
+              roundName: gm.roundName,
+              roundOrder: gm.roundOrder,
+              bracketSlot: gm.bracketSlot,
+              startsAt: gm.startsAt ? gm.startsAt.toISOString() : null,
+              timeTbd: gm.timeTbd,
+              venueName: gm.venueName,
+              homeTeamName: gm.homeTeamName,
+              awayTeamName: gm.awayTeamName,
+              isOwnMatch,
+              isOwnHome: isOwnMatch ? ownIsHome : null,
+              status: gm.status,
+              homeScoreHalf: gm.homeScoreHalf,
+              awayScoreHalf: gm.awayScoreHalf,
+              homeScoreFull: gm.homeScoreFull,
+              awayScoreFull: gm.awayScoreFull,
+              decidedBy: gm.decidedBy,
+              winnerSide: gm.winnerSide,
+            };
+          })
+        : ownCompetitionMatches;
+
+      const rounds = buildCupRoundsFromMatches(
+        mappedCupMatches,
+        defaultRoundInfo.roundName ?? group.name
+      );
+      const ownCupMatches = mappedCupMatches.filter((m) => m.isOwnMatch);
+
+      cupOverview = {
+        competitionId: activeCompetition?.id ?? null,
+        groupId: group.id,
+        groupName: group.name,
+        seasonName: group.seasonName,
+        federationCode: group.federationCode,
+        provider: group.externalProvider,
+        externalUrl: group.externalUrl,
+        statusSummary: deriveCupStatusSummary({
+          rounds,
+          ownMatches: ownCupMatches,
+          hasGroupTable: hasGroupTableVisible,
+        }),
+        hasGroupTable: hasGroupTableVisible,
+        rounds,
+        ownMatches: ownCupMatches,
+        canRenderBracket: canRenderKnockoutBracket(rounds),
+        matchesSyncedAt: group.matchesSyncedAt
+          ? group.matchesSyncedAt.toISOString()
+          : null,
+        matchesError: group.matchesError ?? null,
+        isOwnMatchesOnly: !hasSyncedGroupMatches,
+      };
+    }
 
     const emptyBase = (
       availability: TeamStandingsAvailability
@@ -687,6 +1123,8 @@ export class StandingsService implements StandingsSyncPort {
       hasZones: false,
       zoneConfig: ctx.standingsZoneConfig,
       rows: [],
+      cupOverview,
+      ownCompetitionMatches,
     });
 
     if (!ctx.showStandings && !viewerIsStaff) {
@@ -708,16 +1146,6 @@ export class StandingsService implements StandingsSyncPort {
     if (group.standingsStatus !== "AVAILABLE" || ctx.rows.length === 0) {
       return emptyBase(isYouthDefault ? "NOT_APPLICABLE_YOUTH" : "UNAVAILABLE");
     }
-
-    // Spiele sauber auf diesen Wettbewerb eingrenzen, sobald leagueGroupId vorhanden ist
-    const hasScopedMatches = ctx.matches.some(
-      (m) => m.leagueGroupId === group.id
-    );
-    const scopedMatches = hasScopedMatches
-      ? ctx.matches.filter(
-          (m) => m.leagueGroupId === group.id || m.leagueGroupId === null || m.leagueGroupId === undefined
-        )
-      : ctx.matches;
 
     const ownStored = findOwnRow(ctx.rows, {
       leagueGroupTeamId: ctx.leagueGroupTeam?.id,
@@ -835,6 +1263,8 @@ export class StandingsService implements StandingsSyncPort {
       hasZones: rows.some((r) => r.zoneType !== null),
       zoneConfig: ctx.standingsZoneConfig,
       rows,
+      cupOverview,
+      ownCompetitionMatches,
     };
   }
 

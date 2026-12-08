@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   classifyCompetitionPhase,
+  resolveCompetitionHasTable,
   resolveCompetitionStates,
 } from "@/domain/services/competition-phase";
 
@@ -172,5 +173,49 @@ describe("competition-phase", () => {
     ]);
 
     expect(resolved.find((r) => r.id === "vorrunde")?.role).toBe("PRIMARY");
+  });
+
+  it("priorisiert Relegation/Aufstiegsrunde nach abgeschlossener regulärer Saison und erkennt AT-Begriffe", () => {
+    expect(classifyCompetitionPhase("Relegation Landesliga")).toBe("PLACEMENT");
+    expect(classifyCompetitionPhase("Aufstiegsrunde Herren")).toBe("PLACEMENT");
+    expect(classifyCompetitionPhase("HLA Grunddurchgang")).toBe("PRELIMINARY");
+    expect(classifyCompetitionPhase("Oberes Playoff")).toBe("PLACEMENT");
+
+    const resolved = resolveCompetitionStates(
+      [
+        {
+          id: "liga",
+          phaseType: "REGULAR",
+          isManualPrimary: false,
+          upcomingMatchCount: 0,
+          finishedMatchCount: 18,
+          firstMatchAt: new Date("2026-09-10T10:00:00Z"),
+          lastMatchAt: new Date("2027-04-10T10:00:00Z"),
+          linkedAt: new Date("2026-08-20T10:00:00Z"),
+        },
+        {
+          id: "relegation",
+          phaseType: classifyCompetitionPhase("Relegation Landesliga"),
+          isManualPrimary: false,
+          upcomingMatchCount: 2,
+          finishedMatchCount: 0,
+          firstMatchAt: new Date("2027-04-24T10:00:00Z"),
+          lastMatchAt: new Date("2027-05-02T10:00:00Z"),
+          linkedAt: new Date("2027-04-12T10:00:00Z"),
+        },
+      ],
+      new Date("2027-04-14T12:00:00Z")
+    );
+
+    expect(resolved.find((r) => r.id === "relegation")?.role).toBe("PRIMARY");
+    expect(resolved.find((r) => r.id === "liga")?.role).toBe("ARCHIVED");
+  });
+
+  it("bestimmt hasTable datengetrieben inkl. Pokal-Vorrunden mit Tabelle", () => {
+    expect(resolveCompetitionHasTable("CUP", "AVAILABLE")).toBe(true);
+    expect(resolveCompetitionHasTable("CUP", "UNSUPPORTED_COMPETITION")).toBe(false);
+    expect(resolveCompetitionHasTable("CUP", "UNAVAILABLE")).toBe(false);
+    expect(resolveCompetitionHasTable("REGULAR", "AVAILABLE")).toBe(true);
+    expect(resolveCompetitionHasTable("REGULAR", "NOT_APPLICABLE_YOUTH")).toBe(false);
   });
 });

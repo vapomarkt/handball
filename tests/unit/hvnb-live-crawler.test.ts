@@ -41,8 +41,9 @@ describe("HVNB-Live-Crawler", () => {
   it("filtert Sammel- und Verwaltungsseiten aus", () => {
     expect(isImportableGroupName(".")).toBe(false);
     expect(isImportableGroupName("Nachmeldungen MJD")).toBe(false);
-    expect(isImportableGroupName("Final4 MJB")).toBe(false);
+    expect(isImportableGroupName("Teilnehmer MJB")).toBe(false);
     expect(isImportableGroupName("BS-PE")).toBe(false);
+    expect(isImportableGroupName("Final4 MJB")).toBe(true);
     expect(isImportableGroupName("Regionsliga Männer Nord")).toBe(true);
     expect(isImportableGroupName("Anfänger MJF")).toBe(true);
     expect(isImportableGroupName("Inklusionsliga")).toBe(true);

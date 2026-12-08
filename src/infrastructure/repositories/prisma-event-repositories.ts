@@ -195,6 +195,7 @@ function mapEvent(ev: PrismaEventWithRelations): EventEntity {
     clubId: ev.clubId,
     teamId: ev.teamId,
     recurrenceId: ev.recurrenceId,
+    leagueGroupId: ev.leagueGroupId ?? null,
     venueId: ev.venueId,
     venue: ev.venue ? mapVenue(ev.venue) : null,
     type: ev.type,

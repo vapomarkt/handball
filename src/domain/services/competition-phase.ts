@@ -20,12 +20,11 @@ const PROMOTION_LEAD_WINDOW_MS = 3 * 24 * 60 * 60 * 1000; // 3 Tage vor erstem R
 
 const CUP_PATTERN =
   /pokal|\bcup\b|k\.?\s*-?\s*o\.?\s*-?\s*runde|final\s*four|final4/i;
-const QUALIFICATION_PATTERN =
-  /\bquali(?:fikation)?\b|relegation|aufstiegsrunde/i;
+const QUALIFICATION_PATTERN = /\bquali(?:fikation)?\b/i;
 const PRELIMINARY_PATTERN =
-  /vorrunde|findungsrunde|orientierungsrunde|einteilungsrunde|herbstrunde|hinrunde\s*\(vor\)/i;
+  /vorrunde|findungsrunde|orientierungsrunde|einteilungsrunde|herbstrunde|hinrunde\s*\(vor\)|grunddurchgang/i;
 const PLACEMENT_PATTERN =
-  /platzierungsrunde|trostrunde|endrunde|meisterrunde|finalrunde|absteigerrunde/i;
+  /platzierungsrunde|trostrunde|endrunde|meisterrunde|finalrunde|absteigerrunde|abstiegsrunde|aufstiegsrunde|relegation|play[\s-]?off/i;
 const MAIN_ROUND_PATTERN =
   /hauptrunde|r[üu]ckrunde|fr[üu]hjahrsrunde|meisterschaftsrunde/i;
 
@@ -34,10 +33,10 @@ export function classifyCompetitionPhase(
 ): CompetitionPhaseType {
   const normalized = groupName.trim();
   if (CUP_PATTERN.test(normalized)) return "CUP";
-  if (QUALIFICATION_PATTERN.test(normalized)) return "QUALIFICATION";
-  if (PRELIMINARY_PATTERN.test(normalized)) return "PRELIMINARY";
   if (PLACEMENT_PATTERN.test(normalized)) return "PLACEMENT";
   if (MAIN_ROUND_PATTERN.test(normalized)) return "MAIN_ROUND";
+  if (PRELIMINARY_PATTERN.test(normalized)) return "PRELIMINARY";
+  if (QUALIFICATION_PATTERN.test(normalized)) return "QUALIFICATION";
   return "REGULAR";
 }
 
@@ -54,14 +53,33 @@ export function getCompetitionPhaseRank(
     case "REGULAR":
       return 30;
     case "MAIN_ROUND":
-    case "PLACEMENT":
       return 40;
+    case "PLACEMENT":
+      return 45;
   }
 }
 
 export function competitionPhaseHasTable(
   phaseType: CompetitionPhaseType
 ): boolean {
+  return phaseType !== "CUP";
+}
+
+/**
+ * Bestimmt datengetrieben, ob ein Wettbewerb eine anzeigbare Tabelle hat.
+ * Unterstützt explizit auch Pokal-Vorrunden (3er/4er-Gruppen) mit echter nuLiga-Tabelle.
+ */
+export function resolveCompetitionHasTable(
+  phaseType: CompetitionPhaseType,
+  standingsStatus?: string | null
+): boolean {
+  if (standingsStatus === "AVAILABLE") return true;
+  if (
+    standingsStatus === "NOT_APPLICABLE_YOUTH" ||
+    standingsStatus === "UNSUPPORTED_COMPETITION"
+  ) {
+    return false;
+  }
   return phaseType !== "CUP";
 }
 

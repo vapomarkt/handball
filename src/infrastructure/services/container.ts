@@ -153,6 +153,12 @@ const competitionTransitionService = new CompetitionTransitionService(
   competitionNotifier
 );
 
+standingsService.setPrimaryReevaluator(async (teamId) => {
+  await competitionTransitionService.reevaluateTeamPrimaryCompetition(teamId, {
+    notifyOnAutoPromotion: false,
+  });
+});
+
 const leagueSyncService = new LeagueSyncService(
   teamRepo,
   leagueSyncRepo,

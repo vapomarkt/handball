@@ -600,13 +600,18 @@ export class LeagueDirectoryService {
       }
     }
 
-    if (this.standingsSync && !syncSummary && phaseType !== "CUP") {
+    if (this.standingsSync && !syncSummary) {
       try {
         await this.standingsSync.syncGroupStandings(groupTeam.group.id, {
           bestEffort: true,
         });
+        if (phaseType === "CUP" && this.standingsSync.syncGroupMatches) {
+          await this.standingsSync.syncGroupMatches(groupTeam.group.id, {
+            bestEffort: true,
+          });
+        }
       } catch {
-        // Best effort: Verknüpfung bleibt auch ohne sofortigen Tabellen-Abruf bestehen.
+        // Best effort: Verknüpfung bleibt auch ohne sofortigen Tabellen-/Pokalabruf bestehen.
       }
     }
 

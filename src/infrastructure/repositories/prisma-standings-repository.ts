@@ -3,16 +3,20 @@ import type {
   ClubTeamStandingsRecord,
   LeagueGroupStandingsTargetRecord,
   StandingsRepository,
+  StoredLeagueGroupMatchRow,
   StoredLeagueGroupStandingRow,
   TeamStandingsContextRecord,
+  UpsertLeagueGroupMatchInput,
   UpsertLeagueGroupStandingRowInput,
 } from "@/domain/adapters/standings-repository";
+import type { CompetitionKind } from "@/domain/schemas/competition";
 import {
   type LeagueStandingsStatus,
   type StandingsZoneConfig,
   StandingsZoneConfigSchema,
   type StandingZoneType,
 } from "@/domain/schemas/standings";
+import { resolveCompetitionHasTable } from "@/domain/services/competition-phase";
 import { prisma } from "../db/prisma";
 
 function parseZoneConfig(raw: Prisma.JsonValue | null): StandingsZoneConfig | null {
@@ -25,6 +29,11 @@ function parseZoneType(raw: string | null): StandingZoneType | null {
   if (raw === "PROMOTION" || raw === "PLAYOFF" || raw === "RELEGATION") {
     return raw;
   }
+  return null;
+}
+
+function parseWinnerSide(raw: string | null): "HOME" | "AWAY" | null {
+  if (raw === "HOME" || raw === "AWAY") return raw;
   return null;
 }
 
@@ -78,6 +87,56 @@ function mapStandingRow(row: {
   };
 }
 
+function mapGroupMatchRow(row: {
+  id: string;
+  leagueGroupId: string;
+  externalMatchId: string;
+  matchNumber: string | null;
+  roundName: string | null;
+  roundOrder: number | null;
+  bracketSlot: number | null;
+  startsAt: Date | null;
+  timeTbd: boolean;
+  venueName: string | null;
+  homeGroupTeamId: string | null;
+  awayGroupTeamId: string | null;
+  homeTeamName: string;
+  awayTeamName: string;
+  status: "SCHEDULED" | "FINISHED" | "CANCELLED" | "POSTPONED" | "BYE" | "FORFEIT";
+  homeScoreHalf: number | null;
+  awayScoreHalf: number | null;
+  homeScoreFull: number | null;
+  awayScoreFull: number | null;
+  decidedBy: "REGULAR" | "OVERTIME" | "PENALTIES" | "FORFEIT" | "BYE";
+  winnerSide: string | null;
+  updatedAt: Date;
+}): StoredLeagueGroupMatchRow {
+  return {
+    id: row.id,
+    leagueGroupId: row.leagueGroupId,
+    externalMatchId: row.externalMatchId,
+    matchNumber: row.matchNumber,
+    roundName: row.roundName,
+    roundOrder: row.roundOrder,
+    bracketSlot: row.bracketSlot,
+    startsAt: row.startsAt,
+    timeTbd: row.timeTbd,
+    venueName: row.venueName,
+    homeGroupTeamId: row.homeGroupTeamId,
+    awayGroupTeamId: row.awayGroupTeamId,
+    homeTeamName: row.homeTeamName,
+    awayTeamName: row.awayTeamName,
+    status: row.status,
+    homeScoreHalf: row.homeScoreHalf,
+    awayScoreHalf: row.awayScoreHalf,
+    homeScoreFull: row.homeScoreFull,
+    awayScoreFull: row.awayScoreFull,
+    decidedBy: row.decidedBy,
+    winnerSide: parseWinnerSide(row.winnerSide),
+    updatedAt: row.updatedAt,
+  };
+}
+
 export class PrismaStandingsRepository implements StandingsRepository {
   async findGroupForStandingsSync(
     leagueGroupId: string
@@ -113,6 +172,8 @@ export class PrismaStandingsRepository implements StandingsRepository {
       standingsStatus: group.standingsStatus,
       standingsSyncedAt: group.standingsSyncedAt,
       standingsError: group.standingsError,
+      matchesSyncedAt: group.matchesSyncedAt,
+      matchesError: group.matchesError,
       teams: group.teams,
     };
   }
@@ -186,6 +247,65 @@ export class PrismaStandingsRepository implements StandingsRepository {
     });
   }
 
+  async replaceGroupMatches(input: {
+    leagueGroupId: string;
+    syncedAt: Date;
+    matches: UpsertLeagueGroupMatchInput[];
+  }): Promise<void> {
+    await prisma.$transaction(async (tx) => {
+      await tx.leagueGroupMatch.deleteMany({
+        where: { leagueGroupId: input.leagueGroupId },
+      });
+
+      if (input.matches.length > 0) {
+        await tx.leagueGroupMatch.createMany({
+          data: input.matches.map((m) => ({
+            leagueGroupId: input.leagueGroupId,
+            externalMatchId: m.externalMatchId,
+            matchNumber: m.matchNumber ?? null,
+            roundName: m.roundName ?? null,
+            roundOrder: m.roundOrder ?? null,
+            bracketSlot: m.bracketSlot ?? null,
+            startsAt: m.startsAt ?? null,
+            timeTbd: m.timeTbd ?? false,
+            venueName: m.venueName ?? null,
+            homeGroupTeamId: m.homeGroupTeamId ?? null,
+            awayGroupTeamId: m.awayGroupTeamId ?? null,
+            homeTeamName: m.homeTeamName,
+            awayTeamName: m.awayTeamName,
+            status: m.status,
+            homeScoreHalf: m.homeScoreHalf ?? null,
+            awayScoreHalf: m.awayScoreHalf ?? null,
+            homeScoreFull: m.homeScoreFull ?? null,
+            awayScoreFull: m.awayScoreFull ?? null,
+            decidedBy: m.decidedBy,
+            winnerSide: m.winnerSide ?? null,
+          })),
+        });
+      }
+
+      await tx.leagueGroup.update({
+        where: { id: input.leagueGroupId },
+        data: {
+          matchesSyncedAt: input.syncedAt,
+          matchesError: null,
+        },
+      });
+    });
+  }
+
+  async recordGroupMatchesError(
+    leagueGroupId: string,
+    errorMessage: string
+  ): Promise<void> {
+    await prisma.leagueGroup.update({
+      where: { id: leagueGroupId },
+      data: {
+        matchesError: errorMessage.slice(0, 500),
+      },
+    });
+  }
+
   async findTeamStandingsContext(
     teamId: string,
     options?: { competitionId?: string | null }
@@ -196,26 +316,14 @@ export class PrismaStandingsRepository implements StandingsRepository {
         season: { select: { id: true, name: true } },
         leagueGroupTeam: {
           include: {
-            leagueGroup: {
-              include: {
-                standings: {
-                  orderBy: { position: "asc" },
-                },
-              },
-            },
+            leagueGroup: true,
           },
         },
         competitionLinks: {
           where: { status: { not: "DISMISSED" } },
           orderBy: [{ role: "asc" }, { linkedAt: "desc" }],
           include: {
-            leagueGroup: {
-              include: {
-                standings: {
-                  orderBy: { position: "asc" },
-                },
-              },
-            },
+            leagueGroup: true,
             leagueGroupTeam: true,
           },
         },
@@ -231,10 +339,13 @@ export class PrismaStandingsRepository implements StandingsRepository {
         events: {
           where: { type: "MATCH" },
           include: {
+            venue: { select: { name: true } },
             matchDetails: {
               select: {
                 opponentName: true,
                 isHome: true,
+                homeScoreHalf: true,
+                awayScoreHalf: true,
                 homeScoreFull: true,
                 awayScoreFull: true,
                 updatedAt: true,
@@ -259,10 +370,30 @@ export class PrismaStandingsRepository implements StandingsRepository {
         : null) ??
       activeLinks.find((l) => l.role === "PRIMARY") ??
       activeLinks.find((l) => l.phaseType !== "CUP") ??
+      activeLinks[0] ??
       null;
 
     const groupTeam = selectedLink?.leagueGroupTeam ?? team.leagueGroupTeam;
-    const group = selectedLink?.leagueGroup ?? team.leagueGroupTeam?.leagueGroup ?? null;
+    const group =
+      selectedLink?.leagueGroup ?? team.leagueGroupTeam?.leagueGroup ?? null;
+
+    // Gezielt nur für die ausgewählte Gruppe Tabellenzeilen + Gruppenspiele laden (kein Overfetching)
+    const [standingRows, groupMatchRows] = group
+      ? await Promise.all([
+          prisma.leagueGroupStanding.findMany({
+            where: { leagueGroupId: group.id },
+            orderBy: { position: "asc" },
+          }),
+          prisma.leagueGroupMatch.findMany({
+            where: { leagueGroupId: group.id },
+            orderBy: [
+              { roundOrder: "asc" },
+              { bracketSlot: "asc" },
+              { startsAt: "asc" },
+            ],
+          }),
+        ])
+      : [[], []];
 
     const matchingSource =
       (groupTeam
@@ -285,33 +416,46 @@ export class PrismaStandingsRepository implements StandingsRepository {
       autoCompetitionSync: team.autoCompetitionSync,
       standingsZoneConfig: parseZoneConfig(team.standingsZoneConfig),
       activeCompetitionId: selectedLink?.id ?? null,
-      competitions: team.competitionLinks.map((l) => ({
-        id: l.id,
-        teamId: l.teamId,
-        leagueGroupTeamId: l.leagueGroupTeamId,
-        leagueGroupId: l.leagueGroupId,
-        groupName: l.leagueGroup.name,
-        regionName: l.leagueGroup.regionName,
-        federationCode: l.leagueGroup.federationCode,
-        seasonName: l.leagueGroup.seasonName,
-        officialTeamName: l.leagueGroupTeam.name,
-        role: l.role,
-        status: l.status,
-        phaseType: l.phaseType,
-        origin: l.origin,
-        isManualPrimary: l.isManualPrimary,
-        hasTable: l.phaseType !== "CUP",
-        standingsStatus: l.leagueGroup.standingsStatus,
-        matchConfidence: l.matchConfidence,
-        firstMatchAt: l.firstMatchAt ? l.firstMatchAt.toISOString() : null,
-        lastMatchAt: l.lastMatchAt ? l.lastMatchAt.toISOString() : null,
-        linkedAt: l.linkedAt.toISOString(),
-        promotedAt: l.promotedAt ? l.promotedAt.toISOString() : null,
-        archivedAt: l.archivedAt ? l.archivedAt.toISOString() : null,
-        acknowledgedByStaffAt: l.acknowledgedByStaffAt
-          ? l.acknowledgedByStaffAt.toISOString()
-          : null,
-      })),
+      competitions: team.competitionLinks.map((l) => {
+        const hasTable = resolveCompetitionHasTable(
+          l.phaseType,
+          l.leagueGroup.standingsStatus
+        );
+        const competitionKind: CompetitionKind =
+          l.phaseType === "CUP"
+            ? hasTable
+              ? "CUP_GROUP"
+              : "CUP_KO"
+            : "LEAGUE";
+        return {
+          id: l.id,
+          teamId: l.teamId,
+          leagueGroupTeamId: l.leagueGroupTeamId,
+          leagueGroupId: l.leagueGroupId,
+          groupName: l.leagueGroup.name,
+          regionName: l.leagueGroup.regionName,
+          federationCode: l.leagueGroup.federationCode,
+          seasonName: l.leagueGroup.seasonName,
+          officialTeamName: l.leagueGroupTeam.name,
+          role: l.role,
+          status: l.status,
+          phaseType: l.phaseType,
+          competitionKind,
+          origin: l.origin,
+          isManualPrimary: l.isManualPrimary,
+          hasTable,
+          standingsStatus: l.leagueGroup.standingsStatus,
+          matchConfidence: l.matchConfidence,
+          firstMatchAt: l.firstMatchAt ? l.firstMatchAt.toISOString() : null,
+          lastMatchAt: l.lastMatchAt ? l.lastMatchAt.toISOString() : null,
+          linkedAt: l.linkedAt.toISOString(),
+          promotedAt: l.promotedAt ? l.promotedAt.toISOString() : null,
+          archivedAt: l.archivedAt ? l.archivedAt.toISOString() : null,
+          acknowledgedByStaffAt: l.acknowledgedByStaffAt
+            ? l.acknowledgedByStaffAt.toISOString()
+            : null,
+        };
+      }),
       leagueGroupTeam:
         groupTeam && group
           ? {
@@ -331,13 +475,16 @@ export class PrismaStandingsRepository implements StandingsRepository {
                 standingsStatus: group.standingsStatus,
                 standingsSyncedAt: group.standingsSyncedAt,
                 standingsError: group.standingsError,
+                matchesSyncedAt: group.matchesSyncedAt,
+                matchesError: group.matchesError,
               },
             }
           : null,
       teamNameMatchHint: matchingSource?.teamNameMatch ?? null,
       primarySourceStatus: matchingSource?.lastSyncStatus ?? null,
       primarySourceError: matchingSource?.lastSyncError ?? null,
-      rows: group ? group.standings.map(mapStandingRow) : [],
+      rows: standingRows.map(mapStandingRow),
+      groupMatches: groupMatchRows.map(mapGroupMatchRow),
       matches: team.events
         .filter((e) => e.matchDetails !== null)
         .map((e) => ({
@@ -347,6 +494,9 @@ export class PrismaStandingsRepository implements StandingsRepository {
           isCancelled: e.isCancelled,
           opponentName: e.matchDetails!.opponentName,
           isHome: e.matchDetails!.isHome,
+          venueName: e.venue?.name ?? null,
+          homeScoreHalf: e.matchDetails!.homeScoreHalf ?? null,
+          awayScoreHalf: e.matchDetails!.awayScoreHalf ?? null,
           homeScoreFull: e.matchDetails!.homeScoreFull,
           awayScoreFull: e.matchDetails!.awayScoreFull,
           scoreUpdatedAt: e.matchDetails!.updatedAt,

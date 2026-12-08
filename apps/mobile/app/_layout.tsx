@@ -55,6 +55,8 @@ function AuthGate() {
     >
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
       <Stack.Screen name="(auth)/login" options={{ headerShown: false }} />
+      <Stack.Screen name="team" options={{ title: "Team & Kader" }} />
+      <Stack.Screen name="taktik" options={{ title: "Playbook" }} />
       <Stack.Screen name="termine/[eventId]" options={{ title: "Termin" }} />
       <Stack.Screen name="kalender-sync" options={{ title: "Kalender verbinden" }} />
       <Stack.Screen name="invite/[token]" options={{ title: "Einladung" }} />

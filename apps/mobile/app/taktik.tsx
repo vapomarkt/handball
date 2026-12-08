@@ -2,11 +2,11 @@ import { useQuery } from "@tanstack/react-query";
 import { TACTIC_CATEGORY_LABELS } from "@throwoff/shared";
 import React from "react";
 import { FlatList, RefreshControl, StyleSheet, Text, View } from "react-native";
-import { Body, Card, EmptyState, ErrorState, Loading, Muted, Screen } from "../../src/components/ui";
-import { useActiveTeam } from "../../src/lib/active-team";
-import { api } from "../../src/lib/api";
-import { queryKeys } from "../../src/lib/query-client";
-import { colors, spacing } from "../../src/theme";
+import { Body, Card, EmptyState, ErrorState, Loading, Muted, Screen } from "../src/components/ui";
+import { useActiveTeam } from "../src/lib/active-team";
+import { api } from "../src/lib/api";
+import { queryKeys } from "../src/lib/query-client";
+import { colors, spacing } from "../src/theme";
 
 /**
  * MVP: Spielzug-Bibliothek (offline lesbar in der Halle).

@@ -990,6 +990,24 @@ function AdminSeasonsPageContent() {
                           <span className="text-xs text-muted-foreground px-2">
                             Ohne Tabellenbetrieb
                           </span>
+                        ) : st?.needsAttention ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              setActiveTeamId(team.id);
+                              router.push("/tabelle");
+                            }}
+                            className="text-xs"
+                          >
+                            <Trophy className="h-3.5 w-3.5 text-primary" />
+                            <span>
+                              {st.attentionReason === "NO_LEAGUE_LINK"
+                                ? "Staffel verbinden"
+                                : "Tabelle prüfen"}
+                            </span>
+                          </Button>
                         ) : null}
 
                         <Button
@@ -1314,6 +1332,10 @@ function AdminSeasonsPageContent() {
       <ClubTeamStandingsDialog
         team={standingsDialogTeam}
         onClose={() => setStandingsDialogTeam(null)}
+        onOpenFullView={(teamId) => {
+          setActiveTeamId(teamId);
+          router.push("/tabelle");
+        }}
       />
     </div>
   );

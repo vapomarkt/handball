@@ -68,7 +68,7 @@ export function PlayerSeasonFormCard({
 
   const primaryHref = lastMatch
     ? `/termine?eventId=${encodeURIComponent(lastMatch.eventId)}`
-    : "/termine?tab=table";
+    : "/tabelle";
 
   const titleLabel =
     lastMatch && ownStanding
@@ -183,7 +183,7 @@ export function PlayerSeasonFormCard({
                 : ""}
             </span>
             <Link
-              href="/termine?tab=table"
+              href="/tabelle"
               className="inline-flex items-center gap-0.5 font-semibold text-primary hover:underline shrink-0 py-1"
             >
               <span>Tabelle</span>

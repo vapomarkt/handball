@@ -1286,9 +1286,7 @@ export default function DashboardScreen() {
         <Pressable
           onPress={() =>
             router.push(
-              lastMatch
-                ? `/termine/${lastMatch.eventId}`
-                : "/termine?tab=table"
+              lastMatch ? `/termine/${lastMatch.eventId}` : "/tabelle"
             )
           }
           style={styles.seasonHeader}
@@ -1359,7 +1357,7 @@ export default function DashboardScreen() {
 
         {hasOfficialStandings && standings && ownStanding ? (
           <Pressable
-            onPress={() => router.push("/termine?tab=table")}
+            onPress={() => router.push("/tabelle")}
             style={[styles.rowBetween, { marginTop: spacing(2) }]}
           >
             <View style={styles.flex}>

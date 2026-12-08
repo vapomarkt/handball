@@ -533,6 +533,7 @@ export interface EventEntity {
   clubId: string;
   teamId: string;
   recurrenceId: string | null;
+  leagueGroupId?: string | null;
   venueId: string | null;
   venue: VenueDTO | null;
   type: EventType;
@@ -554,6 +555,7 @@ export interface EventDTO {
   clubId: string;
   teamId: string;
   recurrenceId: string | null;
+  leagueGroupId?: string | null;
   venueId: string | null;
   venue: VenueDTO | null;
   type: EventType;

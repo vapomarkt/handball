@@ -138,6 +138,85 @@ export interface StandingsStaleHintDTO {
   latestLocalMatchAt: string;
 }
 
+export const LeagueGroupMatchStatusSchema = z.enum([
+  "SCHEDULED",
+  "FINISHED",
+  "CANCELLED",
+  "POSTPONED",
+  "BYE",
+  "FORFEIT",
+]);
+export type LeagueGroupMatchStatus = z.infer<
+  typeof LeagueGroupMatchStatusSchema
+>;
+
+export const MatchDecidedBySchema = z.enum([
+  "REGULAR",
+  "OVERTIME",
+  "PENALTIES",
+  "FORFEIT",
+  "BYE",
+]);
+export type MatchDecidedBy = z.infer<typeof MatchDecidedBySchema>;
+
+export const MATCH_DECIDED_BY_LABELS: Record<MatchDecidedBy, string> = {
+  REGULAR: "",
+  OVERTIME: "n.V.",
+  PENALTIES: "n.7m",
+  FORFEIT: "kampflos",
+  BYE: "Freilos",
+};
+
+export interface CompetitionMatchDTO {
+  id: string;
+  externalMatchId: string | null;
+  eventId: string | null;
+  matchNumber: string | null;
+  roundName: string | null;
+  roundOrder: number | null;
+  bracketSlot: number | null;
+  startsAt: string | null;
+  timeTbd: boolean;
+  venueName: string | null;
+  homeTeamName: string;
+  awayTeamName: string;
+  isOwnMatch: boolean;
+  isOwnHome: boolean | null;
+  status: LeagueGroupMatchStatus;
+  homeScoreHalf: number | null;
+  awayScoreHalf: number | null;
+  homeScoreFull: number | null;
+  awayScoreFull: number | null;
+  decidedBy: MatchDecidedBy;
+  winnerSide: "HOME" | "AWAY" | null;
+}
+
+export interface CupRoundDTO {
+  roundKey: string;
+  roundName: string;
+  roundOrder: number;
+  matches: CompetitionMatchDTO[];
+  hasOwnMatch: boolean;
+}
+
+export interface CupOverviewDTO {
+  competitionId: string | null;
+  groupId: string;
+  groupName: string;
+  seasonName: string;
+  federationCode: string;
+  provider: LeagueProviderType;
+  externalUrl: string | null;
+  statusSummary: string | null;
+  hasGroupTable: boolean;
+  rounds: CupRoundDTO[];
+  ownMatches: CompetitionMatchDTO[];
+  canRenderBracket: boolean;
+  matchesSyncedAt: string | null;
+  matchesError: string | null;
+  isOwnMatchesOnly: boolean;
+}
+
 export interface TeamStandingsOverviewDTO {
   teamId: string;
   teamName: string;
@@ -169,6 +248,10 @@ export interface TeamStandingsOverviewDTO {
   hasZones: boolean;
   zoneConfig: StandingsZoneConfig | null;
   rows: LeagueStandingRowDTO[];
+  /** Pokal-Übersicht (Runden, Ergebnisse, optionaler K.O.-Baum) bei aktivem Pokal-Wettbewerb. */
+  cupOverview?: CupOverviewDTO | null;
+  /** Eigene Spiele im aktiven Wettbewerb (z. B. für Pokal-Fallback oder bevorstehende Staffel). */
+  ownCompetitionMatches?: CompetitionMatchDTO[];
 }
 
 export interface ClubTeamStandingSummaryDTO {

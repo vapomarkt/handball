@@ -3,8 +3,10 @@ import type { TeamGender } from "../schemas/handball";
 import type { LeagueProviderType, SyncStatus } from "../schemas/league";
 import type { LeagueAgeGroup } from "../schemas/league-catalog";
 import type {
+  LeagueGroupMatchStatus,
   LeagueStandingEntryStatus,
   LeagueStandingsStatus,
+  MatchDecidedBy,
   StandingsZoneConfig,
   StandingZoneType,
 } from "../schemas/standings";
@@ -56,6 +58,53 @@ export interface UpsertLeagueGroupStandingRowInput {
   zoneType?: StandingZoneType | null;
 }
 
+export interface StoredLeagueGroupMatchRow {
+  id: string;
+  leagueGroupId: string;
+  externalMatchId: string;
+  matchNumber: string | null;
+  roundName: string | null;
+  roundOrder: number | null;
+  bracketSlot: number | null;
+  startsAt: Date | null;
+  timeTbd: boolean;
+  venueName: string | null;
+  homeGroupTeamId: string | null;
+  awayGroupTeamId: string | null;
+  homeTeamName: string;
+  awayTeamName: string;
+  status: LeagueGroupMatchStatus;
+  homeScoreHalf: number | null;
+  awayScoreHalf: number | null;
+  homeScoreFull: number | null;
+  awayScoreFull: number | null;
+  decidedBy: MatchDecidedBy;
+  winnerSide: "HOME" | "AWAY" | null;
+  updatedAt: Date;
+}
+
+export interface UpsertLeagueGroupMatchInput {
+  externalMatchId: string;
+  matchNumber?: string | null;
+  roundName?: string | null;
+  roundOrder?: number | null;
+  bracketSlot?: number | null;
+  startsAt?: Date | null;
+  timeTbd?: boolean;
+  venueName?: string | null;
+  homeGroupTeamId?: string | null;
+  awayGroupTeamId?: string | null;
+  homeTeamName: string;
+  awayTeamName: string;
+  status: LeagueGroupMatchStatus;
+  homeScoreHalf?: number | null;
+  awayScoreHalf?: number | null;
+  homeScoreFull?: number | null;
+  awayScoreFull?: number | null;
+  decidedBy: MatchDecidedBy;
+  winnerSide?: "HOME" | "AWAY" | null;
+}
+
 export interface LeagueGroupStandingsTargetRecord {
   id: string;
   name: string;
@@ -70,6 +119,8 @@ export interface LeagueGroupStandingsTargetRecord {
   standingsStatus: LeagueStandingsStatus;
   standingsSyncedAt: Date | null;
   standingsError: string | null;
+  matchesSyncedAt?: Date | null;
+  matchesError?: string | null;
   teams: Array<{
     id: string;
     externalTeamId: string;
@@ -86,6 +137,9 @@ export interface TeamMatchSnapshotForStandings {
   isCancelled: boolean;
   opponentName: string;
   isHome: boolean;
+  venueName?: string | null;
+  homeScoreHalf?: number | null;
+  awayScoreHalf?: number | null;
   homeScoreFull: number | null;
   awayScoreFull: number | null;
   scoreUpdatedAt: Date | null;
@@ -121,12 +175,15 @@ export interface TeamStandingsContextRecord {
       standingsStatus: LeagueStandingsStatus;
       standingsSyncedAt: Date | null;
       standingsError: string | null;
+      matchesSyncedAt?: Date | null;
+      matchesError?: string | null;
     };
   } | null;
   teamNameMatchHint: string | null;
   primarySourceStatus: SyncStatus | null;
   primarySourceError: string | null;
   rows: StoredLeagueGroupStandingRow[];
+  groupMatches?: StoredLeagueGroupMatchRow[];
   matches: TeamMatchSnapshotForStandings[];
 }
 
@@ -172,6 +229,17 @@ export interface StandingsRepository {
   }): Promise<void>;
 
   recordGroupStandingsError(
+    leagueGroupId: string,
+    errorMessage: string
+  ): Promise<void>;
+
+  replaceGroupMatches?(input: {
+    leagueGroupId: string;
+    syncedAt: Date;
+    matches: UpsertLeagueGroupMatchInput[];
+  }): Promise<void>;
+
+  recordGroupMatchesError?(
     leagueGroupId: string,
     errorMessage: string
   ): Promise<void>;

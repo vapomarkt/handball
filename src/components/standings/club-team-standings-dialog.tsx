@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AlertCircle, Trophy } from "lucide-react";
+import { AlertCircle, ArrowRight, Trophy } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -15,11 +16,13 @@ import { TeamStandingsPanel } from "./team-standings-panel";
 interface ClubTeamStandingsDialogProps {
   team: { teamId: string; teamName: string; leagueName: string | null } | null;
   onClose: () => void;
+  onOpenFullView?: (teamId: string) => void;
 }
 
 export function ClubTeamStandingsDialog({
   team,
   onClose,
+  onOpenFullView,
 }: ClubTeamStandingsDialogProps) {
   const [loaded, setLoaded] = useState<{
     teamId: string;
@@ -106,6 +109,23 @@ export function ClubTeamStandingsDialog({
               }
             }}
           />
+        )}
+
+        {activeTeamId && onOpenFullView && (
+          <div className="flex justify-end border-t border-border pt-3">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                onClose();
+                onOpenFullView(activeTeamId);
+              }}
+            >
+              <span>Vollansicht &amp; Pokal öffnen</span>
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Button>
+          </div>
         )}
       </DialogContent>
     </Dialog>

@@ -136,6 +136,43 @@ export interface ProviderStandingsFetchResult {
   sourceUrl?: string | null;
 }
 
+export interface ProviderGroupMatchesContext {
+  groupId: string;
+  groupName: string;
+  seasonName: string;
+  federationCode: string;
+  externalGroupId: string | null;
+  externalUrl: string | null;
+  sampleTeamUrl?: string | null;
+}
+
+export interface ProviderGroupMatchSnapshot {
+  externalMatchId: string;
+  matchNumber?: string | null;
+  roundName?: string | null;
+  roundOrder?: number | null;
+  bracketSlot?: number | null;
+  startsAt?: Date | null;
+  timeTbd?: boolean;
+  venueName?: string | null;
+  homeExternalTeamId?: string | null;
+  awayExternalTeamId?: string | null;
+  homeTeamName: string;
+  awayTeamName: string;
+  status: "SCHEDULED" | "FINISHED" | "CANCELLED" | "POSTPONED" | "BYE" | "FORFEIT";
+  homeScoreHalf?: number | null;
+  awayScoreHalf?: number | null;
+  homeScoreFull?: number | null;
+  awayScoreFull?: number | null;
+  decidedBy: "REGULAR" | "OVERTIME" | "PENALTIES" | "FORFEIT" | "BYE";
+  winnerSide?: "HOME" | "AWAY" | null;
+}
+
+export interface ProviderGroupMatchesFetchResult {
+  matches: ProviderGroupMatchSnapshot[];
+  sourceUrl?: string | null;
+}
+
 /**
  * Einheitlicher Vertrag für externe Handball-Datenprovider
  * (nuLiga, Handball360 / handball.net, künftig weitere europäische Verbände).
@@ -164,6 +201,11 @@ export interface ExternalLeagueDataProvider {
   fetchGroupStandings?(
     context: ProviderStandingsContext
   ): Promise<ProviderStandingsFetchResult>;
+
+  /** Optional: Ruft alle Begegnungen (z. B. Pokalrunde inkl. fremder Paarungen) für eine LeagueGroup ab. */
+  fetchGroupMatches?(
+    context: ProviderGroupMatchesContext
+  ): Promise<ProviderGroupMatchesFetchResult>;
 }
 
 /**

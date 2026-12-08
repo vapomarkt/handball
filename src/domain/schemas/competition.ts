@@ -61,6 +61,13 @@ export type UpdateTeamCompetitionActionInput = z.infer<
   typeof UpdateTeamCompetitionActionSchema
 >;
 
+export const CompetitionKindSchema = z.enum([
+  "LEAGUE",
+  "CUP_GROUP",
+  "CUP_KO",
+]);
+export type CompetitionKind = z.infer<typeof CompetitionKindSchema>;
+
 export interface TeamCompetitionSummaryDTO {
   id: string;
   teamId: string;
@@ -74,6 +81,7 @@ export interface TeamCompetitionSummaryDTO {
   role: TeamCompetitionRole;
   status: TeamCompetitionStatus;
   phaseType: CompetitionPhaseType;
+  competitionKind?: CompetitionKind;
   origin: TeamCompetitionLinkOrigin;
   isManualPrimary: boolean;
   hasTable: boolean;

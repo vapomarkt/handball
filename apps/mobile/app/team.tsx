@@ -28,11 +28,11 @@ import {
   Muted,
   Screen,
   UserAvatar,
-} from "../../src/components/ui";
-import { useActiveTeam } from "../../src/lib/active-team";
-import { api } from "../../src/lib/api";
-import { queryKeys } from "../../src/lib/query-client";
-import { colors, radius, spacing } from "../../src/theme";
+} from "../src/components/ui";
+import { useActiveTeam } from "../src/lib/active-team";
+import { api } from "../src/lib/api";
+import { queryKeys } from "../src/lib/query-client";
+import { colors, radius, spacing } from "../src/theme";
 
 const AVAILABILITY_COLOR = {
   FIT: colors.success,

@@ -67,7 +67,7 @@ function anchors(
 
 /** Sammel-/Verwaltungsseiten ohne eigenen regulären Staffel-Spielbetrieb. */
 const JUNK_GROUP = /^(\.|\d{1,2}\.\d{1,2}\.\d{4})$/;
-const JUNK_GROUP_PREFIX = /^(Nachmeldungen|Teilnehmer|Final4)\b/i;
+const JUNK_GROUP_PREFIX = /^(Nachmeldungen|Teilnehmer)\b/i;
 const JUNK_GROUP_PART = /\bMeldungen\b|Five-a-[Ss]ide/i;
 const REGION_ONLY = /^[A-ZÄÖÜ]{2,4}(-[A-ZÄÖÜ]{2,4})+$/;
 

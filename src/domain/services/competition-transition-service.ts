@@ -14,6 +14,7 @@ import {
 } from "../policies/rbac";
 import {
   COMPETITION_PHASE_LABELS,
+  type CompetitionKind,
   type CompetitionReconcileSummaryDTO,
   type TeamCompetitionLinkOrigin,
   type TeamCompetitionSummaryDTO,
@@ -26,7 +27,7 @@ import {
 } from "./competition-identity";
 import {
   classifyCompetitionPhase,
-  competitionPhaseHasTable,
+  resolveCompetitionHasTable,
   resolveCompetitionStates,
 } from "./competition-phase";
 
@@ -48,6 +49,16 @@ export interface DirectoryLinkForTransitionPort {
 export function mapCompetitionLinkRecordToDTO(
   record: TeamCompetitionLinkRecord
 ): TeamCompetitionSummaryDTO {
+  const hasTable = resolveCompetitionHasTable(
+    record.phaseType,
+    record.group.standingsStatus
+  );
+  const competitionKind: CompetitionKind =
+    record.phaseType === "CUP"
+      ? hasTable
+        ? "CUP_GROUP"
+        : "CUP_KO"
+      : "LEAGUE";
   return {
     id: record.id,
     teamId: record.teamId,
@@ -61,9 +72,10 @@ export function mapCompetitionLinkRecordToDTO(
     role: record.role,
     status: record.status,
     phaseType: record.phaseType,
+    competitionKind,
     origin: record.origin,
     isManualPrimary: record.isManualPrimary,
-    hasTable: competitionPhaseHasTable(record.phaseType),
+    hasTable,
     standingsStatus: record.group.standingsStatus,
     matchConfidence: record.matchConfidence,
     firstMatchAt: record.firstMatchAt ? record.firstMatchAt.toISOString() : null,
@@ -714,7 +726,7 @@ export class CompetitionTransitionService {
         teamName: team?.name ?? "Mannschaft",
         title: input.title,
         body: input.body,
-        url: `throwoff://termine?tab=table&teamId=${encodeURIComponent(teamId)}`,
+        url: `throwoff://tabelle?teamId=${encodeURIComponent(teamId)}`,
         competitionLinkId: input.competitionLinkId,
       });
       return true;

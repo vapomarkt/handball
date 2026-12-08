@@ -1,6 +1,8 @@
 import {
   ExternalLeagueDataProvider,
   ProviderCapabilities,
+  ProviderGroupMatchesContext,
+  ProviderGroupMatchesFetchResult,
   ProviderScheduleContext,
   ProviderScheduleFetchResult,
   ProviderStandingsContext,
@@ -11,6 +13,7 @@ import { FetchTextFn, NormalizedLeagueMatch } from "../adapters/league-provider"
 import { getFederationConfig } from "../data/federation-registry";
 import { IcalLeagueProviderAdapter } from "./ical-parser";
 import { resolveNuligaTeamFeed } from "./nuliga-feed-resolver";
+import { fetchNuligaGroupMatches } from "./nuliga-group-matches-parser";
 import {
   fetchNuligaMatchResults,
   findMatchingNuligaResult,
@@ -74,6 +77,19 @@ export class NuligaProviderAdapter implements ExternalLeagueDataProvider {
       gender: context.gender,
       clubNames: context.clubNames,
       isYouthNoTableGroup: context.ageGroup === "YOUTH_F_MINI",
+    });
+  }
+
+  async fetchGroupMatches(
+    context: ProviderGroupMatchesContext
+  ): Promise<ProviderGroupMatchesFetchResult> {
+    const fedConfig = getFederationConfig(context.federationCode);
+    const timeZone = fedConfig?.timezone ?? "Europe/Berlin";
+    return fetchNuligaGroupMatches(this.fetchText, {
+      groupUrl: context.externalUrl,
+      teamUrl: context.sampleTeamUrl ?? null,
+      groupName: context.groupName,
+      timeZone,
     });
   }
 

@@ -488,7 +488,7 @@ export function EventDetailDialog({
                           </Link>
                         )}
                         <Link
-                          href="/termine?tab=table"
+                          href="/tabelle"
                           onClick={() => onOpenChange(false)}
                           className="font-semibold text-primary hover:underline"
                         >
@@ -498,6 +498,33 @@ export function EventDetailDialog({
                     </div>
                   );
                 })()}
+
+              {(() => {
+                const cupComp =
+                  (event.leagueGroupId
+                    ? standings?.competitions?.find(
+                        (c) =>
+                          c.phaseType === "CUP" &&
+                          c.leagueGroupId === event.leagueGroupId
+                      )
+                    : null) ?? null;
+                if (!cupComp) return null;
+                return (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+                    <p className="truncate text-foreground">
+                      <span className="font-semibold">Pokal:</span>{" "}
+                      {cupComp.groupName}
+                    </p>
+                    <Link
+                      href={`/tabelle?tab=cup&competitionId=${encodeURIComponent(cupComp.id)}`}
+                      onClick={() => onOpenChange(false)}
+                      className="shrink-0 font-semibold text-primary hover:underline"
+                    >
+                      Pokalrunde →
+                    </Link>
+                  </div>
+                );
+              })()}
 
               {scoreDiscrepancy && officialScoreLabel && localScoreLabel && (
                 <div

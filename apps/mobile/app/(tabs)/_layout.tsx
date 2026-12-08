@@ -37,17 +37,10 @@ export default function TabsLayout() {
         }}
       />
       <Tabs.Screen
-        name="team"
+        name="tabelle"
         options={{
-          title: "Team",
-          tabBarIcon: ({ color }) => <TabIcon glyph="☰" color={color} />,
-        }}
-      />
-      <Tabs.Screen
-        name="taktik"
-        options={{
-          title: "Playbook",
-          tabBarIcon: ({ color }) => <TabIcon glyph="◎" color={color} />,
+          title: "Tabelle",
+          tabBarIcon: ({ color }) => <TabIcon glyph="★" color={color} />,
         }}
       />
       <Tabs.Screen
@@ -55,6 +48,13 @@ export default function TabsLayout() {
         options={{
           title: "Dienste",
           tabBarIcon: ({ color }) => <TabIcon glyph="✓" color={color} />,
+        }}
+      />
+      <Tabs.Screen
+        name="mehr"
+        options={{
+          title: "Mehr",
+          tabBarIcon: ({ color }) => <TabIcon glyph="☰" color={color} />,
         }}
       />
     </Tabs>

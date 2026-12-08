@@ -95,6 +95,7 @@ function projectEventDTO(
     clubId: event.clubId,
     teamId: event.teamId,
     recurrenceId: event.recurrenceId,
+    leagueGroupId: event.leagueGroupId ?? null,
     venueId: event.venueId,
     venue: event.venue,
     type: event.type,

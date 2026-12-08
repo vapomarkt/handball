@@ -501,7 +501,7 @@ export class LeagueSyncService {
 
       await this.leagueSync.updateSourceSyncStatus(source.id, "SUCCESS", null);
 
-      // Offizielle Staffel-Tabelle best-effort mitziehen (pro LeagueGroup dedupliziert)
+      // Offizielle Staffel-Tabelle (und bei Pokalen alle Paarungen der Pokalrunde) best-effort mitziehen
       if (
         !inlineIcalContent &&
         this.standingsSync &&
@@ -514,8 +514,18 @@ export class LeagueSyncService {
           await this.standingsSync.syncGroupStandings(groupTeam.group.id, {
             bestEffort: true,
           });
+          if (
+            this.standingsSync.syncGroupMatches &&
+            /pokal|\bcup\b|k\.?\s*-?\s*o\.?\s*-?\s*runde|final\s*four|final4/i.test(
+              groupTeam.group.name
+            )
+          ) {
+            await this.standingsSync.syncGroupMatches(groupTeam.group.id, {
+              bestEffort: true,
+            });
+          }
         } catch {
-          // Best-effort: Spielplan-Sync bleibt erfolgreich, auch wenn Tabellenabruf fehlschlägt
+          // Best-effort: Spielplan-Sync bleibt erfolgreich, auch wenn Tabellen-/Pokalabruf fehlschlägt
         }
       }
 

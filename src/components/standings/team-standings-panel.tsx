@@ -128,6 +128,7 @@ export function TeamStandingsPanel({
   async function handleSelectCompetition(competitionId: string) {
     if (!standings || switchingCompetition) return;
     setSwitchingCompetition(true);
+    setSelectedRow(null);
     setRefreshFeedback(null);
     try {
       const res = await fetch(
@@ -445,20 +446,48 @@ export function TeamStandingsPanel({
       <div className="space-y-4">
         {staffTransitionBanners}
         {tableCompetitions.length >= 2 && (
-          <div className="flex items-center justify-end">
-            <SelectNative
-              aria-label="Wettbewerb auswählen"
-              value={standings.activeCompetitionId ?? ""}
-              disabled={switchingCompetition}
-              onChange={(e) => void handleSelectCompetition(e.target.value)}
-              className="h-9 max-w-xs text-xs"
-            >
-              {tableCompetitions.map((comp) => (
-                <option key={comp.id} value={comp.id}>
-                  {comp.groupName} ({COMPETITION_STATUS_LABELS[comp.status]})
-                </option>
-              ))}
-            </SelectNative>
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-3.5 py-2.5">
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-muted-foreground">
+                Saisonphase:
+              </span>
+              {primaryLeagueCompetition &&
+                standings.activeCompetitionId &&
+                standings.activeCompetitionId !==
+                  primaryLeagueCompetition.id && (
+                  <button
+                    type="button"
+                    disabled={switchingCompetition}
+                    onClick={() =>
+                      void handleSelectCompetition(primaryLeagueCompetition.id)
+                    }
+                    className="text-xs font-semibold text-primary hover:underline cursor-pointer"
+                  >
+                    Zur aktuellen Staffel
+                  </button>
+                )}
+            </div>
+            <div className="flex items-center gap-2">
+              {switchingCompetition && (
+                <Loader2
+                  aria-label="Wettbewerb wird geladen"
+                  className="h-3.5 w-3.5 shrink-0 animate-spin text-muted-foreground"
+                />
+              )}
+              <SelectNative
+                aria-label="Wettbewerb auswählen"
+                value={standings.activeCompetitionId ?? ""}
+                disabled={switchingCompetition}
+                onChange={(e) => void handleSelectCompetition(e.target.value)}
+                className="h-8 max-w-[260px] text-xs"
+              >
+                {tableCompetitions.map((comp) => (
+                  <option key={comp.id} value={comp.id}>
+                    {comp.groupName} ({COMPETITION_STATUS_LABELS[comp.status]})
+                  </option>
+                ))}
+              </SelectNative>
+            </div>
           </div>
         )}
         {emptyContent}
@@ -622,19 +651,27 @@ export function TeamStandingsPanel({
                     </button>
                   )}
               </div>
-              <SelectNative
-                aria-label="Wettbewerb auswählen"
-                value={standings.activeCompetitionId ?? ""}
-                disabled={switchingCompetition}
-                onChange={(e) => void handleSelectCompetition(e.target.value)}
-                className="h-8 max-w-[260px] text-xs"
-              >
-                {tableCompetitions.map((comp) => (
-                  <option key={comp.id} value={comp.id}>
-                    {comp.groupName} ({COMPETITION_STATUS_LABELS[comp.status]})
-                  </option>
-                ))}
-              </SelectNative>
+              <div className="flex items-center gap-2">
+                {switchingCompetition && (
+                  <Loader2
+                    aria-label="Wettbewerb wird geladen"
+                    className="h-3.5 w-3.5 shrink-0 animate-spin text-muted-foreground"
+                  />
+                )}
+                <SelectNative
+                  aria-label="Wettbewerb auswählen"
+                  value={standings.activeCompetitionId ?? ""}
+                  disabled={switchingCompetition}
+                  onChange={(e) => void handleSelectCompetition(e.target.value)}
+                  className="h-8 max-w-[260px] text-xs"
+                >
+                  {tableCompetitions.map((comp) => (
+                    <option key={comp.id} value={comp.id}>
+                      {comp.groupName} ({COMPETITION_STATUS_LABELS[comp.status]})
+                    </option>
+                  ))}
+                </SelectNative>
+              </div>
             </div>
           )}
 

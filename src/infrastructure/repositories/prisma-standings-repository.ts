@@ -16,6 +16,7 @@ import {
   StandingsZoneConfigSchema,
   type StandingZoneType,
 } from "@/domain/schemas/standings";
+import { areSameExternalCompetitionGroup } from "@/domain/services/competition-identity";
 import { resolveCompetitionHasTable } from "@/domain/services/competition-phase";
 import { prisma } from "../db/prisma";
 
@@ -360,13 +361,85 @@ export class PrismaStandingsRepository implements StandingsRepository {
     if (!team) return null;
 
     const requestedCompetitionId = options?.competitionId?.trim() || null;
-    const activeLinks = team.competitionLinks.filter(
+
+    // Defensiv-Deduplizierung für den Fall, dass Alt-/Seed-Link und Live-Link auf dieselbe externe Staffel zeigen
+    const linkPriority = (l: (typeof team.competitionLinks)[number]): number => {
+      let score = 0;
+      if (l.leagueGroup.isActive) score += 1000;
+      if (l.status !== "PENDING_REVIEW" && l.status !== "DISMISSED") score += 200;
+      if (l.leagueGroup.standingsStatus === "AVAILABLE") score += 100;
+      if (l.role === "PRIMARY") score += 50;
+      if (l.status === "ACTIVE") score += 25;
+      return score;
+    };
+
+    const dedupedLinks: Array<(typeof team.competitionLinks)[number]> = [];
+    const mergedLinkIdToWinnerId = new Map<string, string>();
+    const mergedGroupIdToWinnerGroupId = new Map<string, string>();
+
+    const sortedForDedup = [...team.competitionLinks].sort((a, b) => {
+      const diff = linkPriority(b) - linkPriority(a);
+      if (diff !== 0) return diff;
+      return b.linkedAt.getTime() - a.linkedAt.getTime();
+    });
+
+    for (const candidate of sortedForDedup) {
+      const existingWinner = dedupedLinks.find((w) =>
+        areSameExternalCompetitionGroup(
+          {
+            id: w.leagueGroupId,
+            federationCode: w.leagueGroup.federationCode,
+            seasonName: w.leagueGroup.seasonName,
+            name: w.leagueGroup.name,
+            externalGroupId: w.leagueGroup.externalGroupId,
+            externalUrl: w.leagueGroup.externalUrl,
+            isActive: w.leagueGroup.isActive,
+          },
+          {
+            id: candidate.leagueGroupId,
+            federationCode: candidate.leagueGroup.federationCode,
+            seasonName: candidate.leagueGroup.seasonName,
+            name: candidate.leagueGroup.name,
+            externalGroupId: candidate.leagueGroup.externalGroupId,
+            externalUrl: candidate.leagueGroup.externalUrl,
+            isActive: candidate.leagueGroup.isActive,
+          }
+        )
+      );
+
+      if (existingWinner) {
+        mergedLinkIdToWinnerId.set(candidate.id, existingWinner.id);
+        mergedGroupIdToWinnerGroupId.set(
+          candidate.leagueGroupId,
+          existingWinner.leagueGroupId
+        );
+        // Falls der weggefallene Alt-Link PRIMARY/ACTIVE war, Status sauber auf den aktiven Live-Gewinner heben
+        if (
+          candidate.role === "PRIMARY" &&
+          existingWinner.role !== "PRIMARY" &&
+          existingWinner.phaseType !== "CUP"
+        ) {
+          existingWinner.role = "PRIMARY";
+          existingWinner.status = "ACTIVE";
+        }
+        continue;
+      }
+
+      dedupedLinks.push(candidate);
+    }
+
+    const effectiveRequestedCompetitionId = requestedCompetitionId
+      ? (mergedLinkIdToWinnerId.get(requestedCompetitionId) ??
+        requestedCompetitionId)
+      : null;
+
+    const activeLinks = dedupedLinks.filter(
       (l) => l.status !== "PENDING_REVIEW" && l.status !== "DISMISSED"
     );
 
     const selectedLink =
-      (requestedCompetitionId
-        ? activeLinks.find((l) => l.id === requestedCompetitionId)
+      (effectiveRequestedCompetitionId
+        ? activeLinks.find((l) => l.id === effectiveRequestedCompetitionId)
         : null) ??
       activeLinks.find((l) => l.role === "PRIMARY") ??
       activeLinks.find((l) => l.phaseType !== "CUP") ??
@@ -416,7 +489,7 @@ export class PrismaStandingsRepository implements StandingsRepository {
       autoCompetitionSync: team.autoCompetitionSync,
       standingsZoneConfig: parseZoneConfig(team.standingsZoneConfig),
       activeCompetitionId: selectedLink?.id ?? null,
-      competitions: team.competitionLinks.map((l) => {
+      competitions: dedupedLinks.map((l) => {
         const hasTable = resolveCompetitionHasTable(
           l.phaseType,
           l.leagueGroup.standingsStatus
@@ -489,7 +562,10 @@ export class PrismaStandingsRepository implements StandingsRepository {
         .filter((e) => e.matchDetails !== null)
         .map((e) => ({
           eventId: e.id,
-          leagueGroupId: e.leagueGroupId ?? null,
+          leagueGroupId: e.leagueGroupId
+            ? (mergedGroupIdToWinnerGroupId.get(e.leagueGroupId) ??
+              e.leagueGroupId)
+            : null,
           startAt: e.startAt,
           isCancelled: e.isCancelled,
           opponentName: e.matchDetails!.opponentName,

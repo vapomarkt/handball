@@ -347,3 +347,126 @@ export function scoreTeamIdentityMatch(
     candidateIdentity,
   };
 }
+
+/**
+ * Normalisiert einen Staffelnamen für den Duplikat-Vergleich zwischen
+ * Seed-Verzeichnis ("Regionsoberliga männliche Jugend D Nord") und
+ * Live-nuLiga-Crawl ("Regionsoberliga MJD Nord").
+ */
+export function normalizeCompetitionGroupName(name: string): string {
+  const base = normalizeIdentityText(name);
+  if (!base) return "";
+
+  return base
+    .replace(/\bmaennliche\s+jugend\s+([a-f])\b/g, "mj$1")
+    .replace(/\bweibliche\s+jugend\s+([a-f])\b/g, "wj$1")
+    .replace(/\bgemischte\s+jugend\s+([a-f])\b/g, "gj$1")
+    .replace(/\bm\s+jugend\s+([a-f])\b/g, "mj$1")
+    .replace(/\bw\s+jugend\s+([a-f])\b/g, "wj$1")
+    .replace(/\bg\s+jugend\s+([a-f])\b/g, "gj$1")
+    .replace(/\b([mwg])\s+j\s+([a-f])\b/g, "$1j$2")
+    .replace(/\b([a-f])\s+jugend\s+maennlich\b/g, "mj$1")
+    .replace(/\b([a-f])\s+jugend\s+weiblich\b/g, "wj$1")
+    .replace(/\b([a-f])\s+jugend\s+gemischt\b/g, "gj$1")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function extractExternalGroupIdFromUrl(
+  externalUrl: string | null | undefined
+): string | null {
+  if (!externalUrl) return null;
+  const match = externalUrl.match(/[?&]group=(\d+)\b/i);
+  return match?.[1] ?? null;
+}
+
+function normalizeExternalGroupUrl(
+  externalUrl: string | null | undefined
+): string | null {
+  if (!externalUrl) return null;
+  const trimmed = externalUrl.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    parsed.searchParams.delete("displayDetail");
+    const sorted = new URLSearchParams(
+      [...parsed.searchParams.entries()].sort(([a], [b]) => a.localeCompare(b))
+    );
+    const qs = sorted.toString();
+    return `${parsed.protocol.toLowerCase()}//${parsed.host.toLowerCase()}${parsed.pathname}${qs ? `?${qs}` : ""}`;
+  } catch {
+    return trimmed.toLowerCase();
+  }
+}
+
+export interface ExternalCompetitionGroupIdentityInput {
+  id?: string | null;
+  federationCode: string;
+  seasonName: string;
+  name?: string | null;
+  externalGroupId?: string | null;
+  externalUrl?: string | null;
+  isActive?: boolean;
+}
+
+/**
+ * Erzeugt einen kanonischen Schlüssel für die externe Verbands-Staffel
+ * (Verband + Saison + externe Gruppen-ID oder normalisierte URL).
+ */
+export function buildCanonicalExternalGroupKey(
+  group: ExternalCompetitionGroupIdentityInput
+): string | null {
+  const fed = group.federationCode.trim().toUpperCase();
+  const season = group.seasonName.trim();
+  const extId =
+    group.externalGroupId?.trim() ||
+    extractExternalGroupIdFromUrl(group.externalUrl);
+
+  if (fed && season && extId) {
+    return `ext:${fed}:${season}:${extId}`;
+  }
+
+  const normalizedUrl = normalizeExternalGroupUrl(group.externalUrl);
+  if (normalizedUrl) {
+    return `url:${normalizedUrl}`;
+  }
+
+  return null;
+}
+
+/**
+ * Prüft deterministisch, ob zwei LeagueGroup-Datensätze in der Datenbank
+ * dieselbe reale Verbands-Staffel repräsentieren (z. B. veralteter Seed-Eintrag
+ * vs. live gecrawlte Staffel mit derselben nuLiga-groupId oder nach Self-Healing).
+ */
+export function areSameExternalCompetitionGroup(
+  a: ExternalCompetitionGroupIdentityInput,
+  b: ExternalCompetitionGroupIdentityInput
+): boolean {
+  if (a.id && b.id && a.id === b.id) return true;
+
+  const keyA = buildCanonicalExternalGroupKey(a);
+  const keyB = buildCanonicalExternalGroupKey(b);
+  if (keyA && keyB && keyA === keyB) return true;
+
+  // Fallback nur für Alt-/Seed-Einträge (mindestens eine Seite ist inaktiv):
+  // gleicher Verband + gleiche Saison + normalisierter Staffelname identisch
+  const hasInactiveSide = a.isActive === false || b.isActive === false;
+  if (
+    hasInactiveSide &&
+    a.federationCode.trim().toUpperCase() ===
+      b.federationCode.trim().toUpperCase() &&
+    a.seasonName.trim() === b.seasonName.trim() &&
+    a.name &&
+    b.name
+  ) {
+    const normA = normalizeCompetitionGroupName(a.name);
+    const normB = normalizeCompetitionGroupName(b.name);
+    if (normA.length >= 4 && normA === normB) {
+      return true;
+    }
+  }
+
+  return false;
+}
+

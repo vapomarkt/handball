@@ -792,4 +792,296 @@ describe("StandingsService & Experten-Anforderungen", () => {
     expect(playerView.cupOverview?.ownMatches).toHaveLength(2);
     expect(playerView.cupOverview?.isOwnMatchesOnly).toBe(false);
   });
+
+  it("trennt beim Wettbewerbswechsel (Regionsoberliga vs. archivierte Vorrunde) Tabellenzeilen, Spiele und Nächsten Gegner strikt", async () => {
+    const repo = new InMemoryStandingsRepository();
+    const nowMs = new Date("2026-12-08T11:00:00Z").getTime();
+
+    const competitions = [
+      {
+        id: "comp-rol",
+        teamId: "team-1",
+        leagueGroupTeamId: "gt-rol-own",
+        leagueGroupId: "group-rol",
+        groupName: "Regionsoberliga MJD Nord",
+        regionName: "HR Lüneburg-Stade",
+        federationCode: "HVNB",
+        seasonName: "2026/27",
+        officialTeamName: "TuS Jahn Hollenstedt",
+        role: "PRIMARY" as const,
+        status: "ACTIVE" as const,
+        phaseType: "REGULAR" as const,
+        competitionKind: "LEAGUE" as const,
+        origin: "AUTO_TRANSITION" as const,
+        isManualPrimary: false,
+        hasTable: true,
+        standingsStatus: "AVAILABLE" as const,
+        matchConfidence: 100,
+        firstMatchAt: "2026-11-01T10:00:00.000Z",
+        lastMatchAt: "2027-04-18T10:00:00.000Z",
+        linkedAt: "2026-10-25T10:00:00.000Z",
+        promotedAt: null,
+        archivedAt: null,
+        acknowledgedByStaffAt: "2026-10-25T10:00:00.000Z",
+      },
+      {
+        id: "comp-vr",
+        teamId: "team-1",
+        leagueGroupTeamId: "gt-vr-own",
+        leagueGroupId: "group-vr",
+        groupName: "Vorrunde MJD Gruppe 7",
+        regionName: "HR Lüneburg-Stade",
+        federationCode: "HVNB",
+        seasonName: "2026/27",
+        officialTeamName: "TuS Jahn Hollenstedt",
+        role: "ARCHIVED" as const,
+        status: "ARCHIVED" as const,
+        phaseType: "PRELIMINARY" as const,
+        competitionKind: "LEAGUE" as const,
+        origin: "ONBOARDING" as const,
+        isManualPrimary: false,
+        hasTable: true,
+        standingsStatus: "AVAILABLE" as const,
+        matchConfidence: 100,
+        firstMatchAt: "2026-09-06T10:00:00.000Z",
+        lastMatchAt: "2026-10-18T10:00:00.000Z",
+        linkedAt: "2026-08-20T10:00:00.000Z",
+        promotedAt: null,
+        archivedAt: "2026-10-25T10:00:00.000Z",
+        acknowledgedByStaffAt: "2026-08-20T10:00:00.000Z",
+      },
+    ];
+
+    const sharedMatches = [
+      // 2 strikte ROL-Spiele + 1 unzugeordnete Seed-Dublette am selben Tag + 1 künftiges ROL-Spiel
+      {
+        eventId: "ev-rol-1",
+        leagueGroupId: "group-rol",
+        startAt: new Date("2026-11-15T10:00:00Z"),
+        isCancelled: false,
+        opponentName: "SG Luhdorf/Scharmbeck",
+        isHome: true,
+        homeScoreFull: 22,
+        awayScoreFull: 26,
+        scoreUpdatedAt: new Date("2026-11-15T12:00:00Z"),
+      },
+      {
+        eventId: "ev-seed-dup",
+        leagueGroupId: null,
+        startAt: new Date("2026-11-15T10:00:00Z"),
+        isCancelled: false,
+        opponentName: "SG Luhdorf/Scharmbeck",
+        isHome: true,
+        homeScoreFull: 22,
+        awayScoreFull: 26,
+        scoreUpdatedAt: new Date("2026-11-15T12:00:00Z"),
+      },
+      {
+        eventId: "ev-rol-next",
+        leagueGroupId: "group-rol",
+        startAt: new Date("2026-12-13T09:00:00Z"),
+        isCancelled: false,
+        opponentName: "JSG Fredenbeck/Stade/Harsefeld (S)",
+        isHome: true,
+        homeScoreFull: null,
+        awayScoreFull: null,
+        scoreUpdatedAt: null,
+      },
+    ];
+
+    repo.findTeamStandingsContext = async (
+      _teamId: string,
+      options?: { competitionId?: string | null }
+    ): Promise<TeamStandingsContextRecord | null> => {
+      const isVr = options?.competitionId === "comp-vr";
+      if (isVr) {
+        return {
+          ...repo.teamContext,
+          teamName: "männliche D-Jugend",
+          activeCompetitionId: "comp-vr",
+          competitions,
+          leagueGroupTeam: {
+            id: "gt-vr-own",
+            externalTeamId: "9001",
+            name: "TuS Jahn Hollenstedt",
+            clubName: "TuS Jahn Hollenstedt",
+            externalUrl: null,
+            group: {
+              id: "group-vr",
+              name: "Vorrunde MJD Gruppe 7",
+              seasonName: "2026/27",
+              federationCode: "HVNB",
+              externalProvider: "HVNB_NULIGA",
+              externalGroupId: "468800",
+              externalUrl:
+                "https://hvnb-handball.liga.nu/cgi-bin/WebObjects/nuLigaHBDE.woa/wa/groupPage?championship=HRLS+26%2F27&group=468800",
+              standingsStatus: "AVAILABLE",
+              standingsSyncedAt: new Date("2026-10-19T08:00:00Z"),
+              standingsError: null,
+            },
+          },
+          rows: [
+            {
+              id: "vr-r1",
+              leagueGroupId: "group-vr",
+              leagueGroupTeamId: "gt-vr-opp",
+              position: 1,
+              rank: 1,
+              rankLabel: "1",
+              status: "ACTIVE",
+              externalTeamId: "9002",
+              teamName: "MTV Tostedt",
+              externalUrl: null,
+              played: 6,
+              wins: 6,
+              draws: 0,
+              losses: 0,
+              goalsFor: 150,
+              goalsAgainst: 80,
+              goalDiff: 70,
+              plusPoints: 12,
+              minusPoints: 0,
+              pointAdjustmentNote: null,
+              zoneType: null,
+              updatedAt: new Date("2026-10-19T08:00:00Z"),
+            },
+            {
+              id: "vr-r2",
+              leagueGroupId: "group-vr",
+              leagueGroupTeamId: "gt-vr-own",
+              position: 2,
+              rank: 2,
+              rankLabel: "2",
+              status: "ACTIVE",
+              externalTeamId: "9001",
+              teamName: "TuS Jahn Hollenstedt",
+              externalUrl: null,
+              played: 6,
+              wins: 5,
+              draws: 0,
+              losses: 1,
+              goalsFor: 140,
+              goalsAgainst: 90,
+              goalDiff: 50,
+              plusPoints: 10,
+              minusPoints: 2,
+              pointAdjustmentNote: null,
+              zoneType: null,
+              updatedAt: new Date("2026-10-19T08:00:00Z"),
+            },
+          ],
+          matches: sharedMatches,
+        };
+      }
+
+      return {
+        ...repo.teamContext,
+        teamName: "männliche D-Jugend",
+        activeCompetitionId: "comp-rol",
+        competitions,
+        leagueGroupTeam: {
+          id: "gt-rol-own",
+          externalTeamId: "1762852",
+          name: "TuS Jahn Hollenstedt",
+          clubName: "TuS Jahn Hollenstedt",
+          externalUrl: null,
+          group: {
+            id: "group-rol",
+            name: "Regionsoberliga MJD Nord",
+            seasonName: "2026/27",
+            federationCode: "HVNB",
+            externalProvider: "HVNB_NULIGA",
+            externalGroupId: "468881",
+            externalUrl:
+              "https://hvnb-handball.liga.nu/cgi-bin/WebObjects/nuLigaHBDE.woa/wa/groupPage?championship=HRLS+26%2F27&group=468881",
+            standingsStatus: "AVAILABLE",
+            standingsSyncedAt: new Date("2026-12-08T11:00:00Z"),
+            standingsError: null,
+          },
+        },
+        rows: [
+          {
+            id: "rol-r1",
+            leagueGroupId: "group-rol",
+            leagueGroupTeamId: "gt-rol-opp1",
+            position: 1,
+            rank: 1,
+            rankLabel: "1",
+            status: "ACTIVE",
+            externalTeamId: "1762854",
+            teamName: "JSG Fredenbeck/Stade/Harsefeld (S)",
+            externalUrl: null,
+            played: 4,
+            wins: 4,
+            draws: 0,
+            losses: 0,
+            goalsFor: 156,
+            goalsAgainst: 52,
+            goalDiff: 104,
+            plusPoints: 8,
+            minusPoints: 0,
+            pointAdjustmentNote: null,
+            zoneType: null,
+            updatedAt: new Date("2026-12-08T11:00:00Z"),
+          },
+          {
+            id: "rol-r2",
+            leagueGroupId: "group-rol",
+            leagueGroupTeamId: "gt-rol-own",
+            position: 2,
+            rank: 4,
+            rankLabel: "4",
+            status: "ACTIVE",
+            externalTeamId: "1762852",
+            teamName: "TuS Jahn Hollenstedt",
+            externalUrl: null,
+            played: 4,
+            wins: 2,
+            draws: 0,
+            losses: 2,
+            goalsFor: 107,
+            goalsAgainst: 98,
+            goalDiff: 9,
+            plusPoints: 4,
+            minusPoints: 4,
+            pointAdjustmentNote: null,
+            zoneType: null,
+            updatedAt: new Date("2026-12-08T11:00:00Z"),
+          },
+        ],
+        matches: sharedMatches,
+      };
+    };
+
+    const service = new StandingsService(repo, new LeagueProviderRegistry());
+    const coach = createViewer("COACH");
+
+    const rol = await service.getTeamStandings(coach, "team-1", {
+      competitionId: "comp-rol",
+      nowMs,
+    });
+    expect(rol.activeCompetitionId).toBe("comp-rol");
+    expect(rol.group?.name).toBe("Regionsoberliga MJD Nord");
+    expect(rol.ownStanding?.plusPoints).toBe(4);
+    expect(rol.nextOpponentStanding?.teamName).toBe(
+      "JSG Fredenbeck/Stade/Harsefeld (S)"
+    );
+    // Dublette ev-seed-dup darf nicht doppelt gezählt werden (nur 2 Spiele lokal, max(2, 4) = 4)
+    expect(rol.ownCompetitionMatches).toHaveLength(2);
+
+    const vr = await service.getTeamStandings(coach, "team-1", {
+      competitionId: "comp-vr",
+      nowMs,
+    });
+    expect(vr.activeCompetitionId).toBe("comp-vr");
+    expect(vr.activeCompetitionStatus).toBe("ARCHIVED");
+    expect(vr.group?.name).toBe("Vorrunde MJD Gruppe 7");
+    expect(vr.ownStanding?.rank).toBe(2);
+    expect(vr.ownStanding?.plusPoints).toBe(10);
+    // Keine Spiele und kein Nächster Gegner aus der Regionsoberliga dürfen in die archivierte Vorrunde leaken!
+    expect(vr.ownCompetitionMatches).toHaveLength(0);
+    expect(vr.nextOpponentStanding).toBeNull();
+    expect(vr.staleHint).toBeNull();
+    expect(vr.totalScheduledMatches).toBeNull();
+  });
 });

@@ -967,22 +967,52 @@ export class StandingsService implements StandingsSyncPort {
       recentAutoTransition,
     };
 
-    // Spiele sauber auf diesen Wettbewerb eingrenzen (für CUP strikt per leagueGroupId!)
+    const isArchivedCompetition = activeCompetition?.status === "ARCHIVED";
+    const cutoffMs = nowMs - UPCOMING_CUTOFF_MS;
+
+    // Spiele sauber auf diesen Wettbewerb eingrenzen:
+    // - Spiele, die explizit einer ANDEREN Staffel zugeordnet sind, niemals einmischen.
+    // - Legacy-/Seed-Spiele ohne `leagueGroupId` bei mehreren Wettbewerben nur dann zuordnen,
+    //   wenn der Gegner in dieser Tabelle vorkommt (und keine Datums-/Gegner-Dublette zu strikten Spielen besteht).
     const strictGroupMatches = group
       ? ctx.matches.filter((m) => m.leagueGroupId === group.id)
       : [];
-    const hasScopedMatches = strictGroupMatches.length > 0;
+    const unassignedMatches = group
+      ? ctx.matches.filter(
+          (m) => m.leagueGroupId === null || m.leagueGroupId === undefined
+        )
+      : [];
+    const hasMultipleCompetitions = visibleCompetitions.length >= 2;
+    const isDuplicateOfStrictMatch = (m: TeamMatchSnapshotForStandings) => {
+      const mDate = toBerlinDateKey(m.startAt);
+      return strictGroupMatches.some(
+        (s) =>
+          toBerlinDateKey(s.startAt) === mDate &&
+          teamNamesMatch(s.opponentName, m.opponentName)
+      );
+    };
+    const relevantUnassignedMatches =
+      group && !isCupActive
+        ? unassignedMatches.filter((m) => {
+            if (isDuplicateOfStrictMatch(m)) return false;
+            if (!hasMultipleCompetitions) return true;
+            if (ctx.rows.length === 0) return false;
+            const opponentInTable = ctx.rows.some((r) =>
+              teamNamesMatch(r.teamName, m.opponentName)
+            );
+            if (!opponentInTable) return false;
+            if (isArchivedCompetition) {
+              const isFinished =
+                m.homeScoreFull !== null && m.awayScoreFull !== null;
+              return isFinished || m.startAt.getTime() < cutoffMs;
+            }
+            return true;
+          })
+        : [];
     const scopedMatches = group
       ? isCupActive
         ? strictGroupMatches
-        : hasScopedMatches
-          ? ctx.matches.filter(
-              (m) =>
-                m.leagueGroupId === group.id ||
-                m.leagueGroupId === null ||
-                m.leagueGroupId === undefined
-            )
-          : ctx.matches
+        : [...strictGroupMatches, ...relevantUnassignedMatches]
       : [];
 
     const ownTeamDisplayName =
@@ -1155,9 +1185,11 @@ export class StandingsService implements StandingsSyncPort {
       teamName: ctx.teamName,
     });
 
-    const cutoffMs = nowMs - UPCOMING_CUTOFF_MS;
+    const nextMatchPool = isArchivedCompetition
+      ? strictGroupMatches
+      : scopedMatches;
     const nextMatch =
-      scopedMatches
+      nextMatchPool
         .filter((m) => !m.isCancelled && m.startAt.getTime() >= cutoffMs)
         .sort((a, b) => a.startAt.getTime() - b.startAt.getTime())[0] ?? null;
 
@@ -1219,11 +1251,9 @@ export class StandingsService implements StandingsSyncPort {
         ? Math.max(0, totalScheduledMatches - ownStanding.played)
         : null;
 
-    const staleHint = computeStaleHint(
-      scopedMatches,
-      group.standingsSyncedAt,
-      ownStanding
-    );
+    const staleHint = isArchivedCompetition
+      ? null
+      : computeStaleHint(scopedMatches, group.standingsSyncedAt, ownStanding);
 
     const availability: TeamStandingsAvailability = !ctx.showStandings
       ? "HIDDEN_BY_TEAM"

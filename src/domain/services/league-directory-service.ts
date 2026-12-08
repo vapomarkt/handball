@@ -27,6 +27,7 @@ import {
   TeamLeagueLinkResultDTO,
 } from "../schemas/league-directory";
 import {
+  areSameExternalCompetitionGroup,
   buildDirectoryTeamIdentityKey,
   parseOfficialTeamIdentity,
 } from "./competition-identity";
@@ -471,11 +472,47 @@ export class LeagueDirectoryService {
       directoryOutOfCompetition: parsedIdentity.isOutOfCompetition,
     };
 
+    const replacedGroupTeamIds = new Set<string>();
     if (this.competitionRepo) {
       await this.competitionRepo.updateTeamDirectoryIdentity(
         teamId,
         identityUpdate
       );
+
+      // Veraltete / doppelte Verknüpfungen auf dieselbe reale Verbandsstaffel bereinigen
+      // (z. B. Seed-Eintrag HVNB-2627-HRLU-... vs. live gecrawlte Staffel HVNB-2627-HRLS-...)
+      const existingLinks = await this.competitionRepo.listByTeam(teamId);
+      const duplicateLinks = existingLinks.filter(
+        (existing) =>
+          existing.leagueGroupTeamId !== groupTeam.id &&
+          areSameExternalCompetitionGroup(
+            {
+              id: existing.leagueGroupId,
+              federationCode: existing.group.federationCode,
+              seasonName: existing.group.seasonName,
+              name: existing.group.name,
+              externalGroupId: existing.group.externalGroupId,
+              externalUrl: existing.group.externalUrl,
+              isActive: existing.group.isActive,
+            },
+            {
+              id: groupTeam.group.id,
+              federationCode: groupTeam.group.federationCode,
+              seasonName: groupTeam.group.seasonName,
+              name: groupTeam.group.name,
+              externalGroupId: groupTeam.group.externalGroupId,
+              externalUrl: groupTeam.group.externalUrl,
+              isActive: true,
+            }
+          )
+      );
+      const preserveManualPrimary = duplicateLinks.some(
+        (d) => d.isManualPrimary
+      );
+      for (const dup of duplicateLinks) {
+        replacedGroupTeamIds.add(dup.leagueGroupTeamId);
+        await this.competitionRepo.deleteLink(dup.id);
+      }
 
       // 1:N TeamCompetitionLink anlegen/aktualisieren
       const isAutoOrigin =
@@ -489,6 +526,7 @@ export class LeagueDirectoryService {
         status: "ACTIVE",
         phaseType,
         origin,
+        ...(preserveManualPrimary ? { isManualPrimary: true } : {}),
         matchConfidence: input.matchConfidence ?? 100,
         acknowledgedByStaffAt: isAutoOrigin ? null : new Date(),
       });
@@ -511,13 +549,15 @@ export class LeagueDirectoryService {
       });
     }
 
-    // Nur die Importquelle DIESER spezifischen Staffel aktualisieren – Quellen anderer Phasen (Vorrunde/Pokal) bleiben erhalten!
+    // Nur die Importquelle DIESER spezifischen Staffel (inkl. ersetzter Duplikat-Staffel) aktualisieren – Quellen anderer Phasen (Vorrunde/Pokal) bleiben erhalten!
     const existingSources = await this.leagueSyncRepo.listSourcesByTeam(teamId);
-    const sameCompetitionSource = existingSources.find(
-      (s) => s.leagueGroupTeamId === groupTeam.id
-    );
-    if (sameCompetitionSource) {
-      await this.leagueSyncRepo.deleteSource(sameCompetitionSource.id);
+    for (const src of existingSources) {
+      if (
+        src.leagueGroupTeamId === groupTeam.id ||
+        (src.leagueGroupTeamId && replacedGroupTeamIds.has(src.leagueGroupTeamId))
+      ) {
+        await this.leagueSyncRepo.deleteSource(src.id);
+      }
     }
 
     const canSyncDirectlyWithoutIcal =

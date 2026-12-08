@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  areSameExternalCompetitionGroup,
+  buildCanonicalExternalGroupKey,
   buildDirectoryTeamIdentityKey,
   extractTeamOrdinalFromLocalTeamName,
+  normalizeCompetitionGroupName,
   parseOfficialTeamIdentity,
   scoreTeamIdentityMatch,
 } from "@/domain/services/competition-identity";
@@ -120,5 +123,66 @@ describe("competition-identity", () => {
 
     expect(vorrundeKey).toBe(rueckrundeKey);
     expect(vorrundeKey).not.toBe(team2Key);
+  });
+
+  it("erkennt Seed- und Live-Staffel derselben externen Liga als Duplikat, trennt aber Vorrunde sauber ab", () => {
+    expect(
+      normalizeCompetitionGroupName("Regionsoberliga männliche Jugend D Nord")
+    ).toBe(normalizeCompetitionGroupName("Regionsoberliga MJD Nord"));
+
+    expect(
+      normalizeCompetitionGroupName("Vorrunde männliche Jugend D Gruppe 7")
+    ).not.toBe(normalizeCompetitionGroupName("Regionsoberliga MJD Nord"));
+
+    const seededHealed = {
+      id: "grp-seed-hrlu",
+      federationCode: "HVNB",
+      seasonName: "2026/27",
+      name: "Regionsoberliga männliche Jugend D Nord",
+      externalGroupId: "468881",
+      externalUrl:
+        "https://hvnb-handball.liga.nu/cgi-bin/WebObjects/nuLigaHBDE.woa/wa/groupPage?championship=HRLS+26%2F27&group=468881",
+      isActive: false,
+    };
+    const liveRol = {
+      id: "grp-live-hrls-rol",
+      federationCode: "HVNB",
+      seasonName: "2026/27",
+      name: "Regionsoberliga MJD Nord",
+      externalGroupId: "468881",
+      externalUrl:
+        "https://hvnb-handball.liga.nu/cgi-bin/WebObjects/nuLigaHBDE.woa/wa/groupPage?championship=HRLS%2026%2F27&group=468881",
+      isActive: true,
+    };
+    const liveVorrunde = {
+      id: "grp-live-hrls-vr",
+      federationCode: "HVNB",
+      seasonName: "2026/27",
+      name: "Vorrunde MJD Gruppe 7",
+      externalGroupId: "468800",
+      externalUrl:
+        "https://hvnb-handball.liga.nu/cgi-bin/WebObjects/nuLigaHBDE.woa/wa/groupPage?championship=HRLS%2026%2F27&group=468800",
+      isActive: true,
+    };
+
+    expect(buildCanonicalExternalGroupKey(seededHealed)).toBe(
+      buildCanonicalExternalGroupKey(liveRol)
+    );
+    expect(areSameExternalCompetitionGroup(seededHealed, liveRol)).toBe(true);
+    expect(areSameExternalCompetitionGroup(liveRol, liveVorrunde)).toBe(false);
+
+    // Auch vor Self-Healing (alte Seed-groupId 427189, isActive=false) per normalisiertem Namen erkannt
+    const seededBeforeHeal = {
+      ...seededHealed,
+      externalGroupId: "427189",
+      externalUrl:
+        "https://hvnb-handball.liga.nu/cgi-bin/WebObjects/nuLigaHBDE.woa/wa/groupPage?championship=HRLU+26%2F27&group=427189",
+    };
+    expect(areSameExternalCompetitionGroup(seededBeforeHeal, liveRol)).toBe(
+      true
+    );
+    expect(
+      areSameExternalCompetitionGroup(seededBeforeHeal, liveVorrunde)
+    ).toBe(false);
   });
 });

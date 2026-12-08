@@ -35,6 +35,9 @@ const LINK_INCLUDE = {
       seasonName: true,
       leagueId: true,
       standingsStatus: true,
+      externalGroupId: true,
+      externalUrl: true,
+      isActive: true,
     },
   },
   leagueGroupTeam: {
@@ -336,6 +339,9 @@ export class PrismaTeamCompetitionRepository
             seasonName: true,
             ageGroup: true,
             gender: true,
+            externalGroupId: true,
+            externalUrl: true,
+            isActive: true,
           },
         },
       },
@@ -354,6 +360,9 @@ export class PrismaTeamCompetitionRepository
       seasonName: r.leagueGroup.seasonName,
       ageGroup: r.leagueGroup.ageGroup,
       gender: r.leagueGroup.gender,
+      externalGroupId: r.leagueGroup.externalGroupId,
+      externalUrl: r.leagueGroup.externalUrl,
+      isActive: r.leagueGroup.isActive,
     }));
   }
 

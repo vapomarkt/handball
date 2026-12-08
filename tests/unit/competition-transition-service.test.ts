@@ -252,6 +252,9 @@ function createTestHarness() {
   return {
     service,
     coachViewer,
+    setLinks: (next: TeamCompetitionLinkRecord[]) => {
+      links = next;
+    },
     setCandidates: (next: CandidateDirectoryGroupTeamRecord[]) => {
       candidates = next;
     },
@@ -502,5 +505,97 @@ describe("CompetitionTransitionService (Lebenszyklus TuS Jahn Hollenstedt mD-Jug
     expect(res.pendingReviewCount).toBe(2);
     expect(res.notificationsSent).toBe(1);
     expect(h.getLinks().every((l) => l.status === "PENDING_REVIEW")).toBe(true);
+  });
+
+  it("verhindert doppelte Verknüpfung zwischen inaktiver Seed-Staffel und live gecrawlter identischer Staffel", async () => {
+    const h = createTestHarness();
+    h.setLinks([
+      {
+        id: "link-seed-rol",
+        clubId: "club-hollenstedt",
+        teamId: "team-md1",
+        leagueGroupTeamId: "lgt-seed-rol",
+        leagueGroupId: "lg-seed-hrlu",
+        role: "PRIMARY",
+        status: "ACTIVE",
+        phaseType: "REGULAR",
+        origin: "ONBOARDING",
+        isManualPrimary: false,
+        matchConfidence: 100,
+        firstMatchAt: null,
+        lastMatchAt: null,
+        linkedAt: new Date("2026-09-01T10:00:00Z"),
+        promotedAt: null,
+        archivedAt: null,
+        acknowledgedByStaffAt: new Date("2026-09-01T10:00:00Z"),
+        group: {
+          id: "lg-seed-hrlu",
+          name: "Regionsoberliga männliche Jugend D Nord",
+          regionCode: "HRLU",
+          regionName: "Handballregion Lüneburg-Stade",
+          federationCode: "HVNB",
+          seasonName: "2026/27",
+          leagueId: null,
+          standingsStatus: "AVAILABLE",
+          externalGroupId: "468881",
+          externalUrl:
+            "https://hvnb-handball.liga.nu/cgi-bin/WebObjects/nuLigaHBDE.woa/wa/groupPage?championship=HRLS+26%2F27&group=468881",
+          isActive: false,
+        },
+        groupTeam: {
+          id: "lgt-seed-rol",
+          name: "TuS Jahn Hollenstedt",
+          clubName: "TuS Jahn Hollenstedt",
+          externalClubId: null,
+        },
+      },
+    ]);
+
+    h.setCandidates([
+      {
+        leagueGroupTeamId: "lgt-live-rol",
+        leagueGroupId: "lg-live-hrls-rol",
+        name: "TuS Jahn Hollenstedt",
+        clubName: "TuS Jahn Hollenstedt",
+        externalClubId: null,
+        groupName: "Regionsoberliga MJD Nord",
+        federationCode: "HVNB",
+        regionCode: "HRLS",
+        regionName: "HR Lüneburg-Stade",
+        seasonName: "2026/27",
+        ageGroup: "YOUTH_D",
+        gender: "MALE",
+        externalGroupId: "468881",
+        externalUrl:
+          "https://hvnb-handball.liga.nu/cgi-bin/WebObjects/nuLigaHBDE.woa/wa/groupPage?championship=HRLS%2026%2F27&group=468881",
+        isActive: true,
+      },
+      {
+        leagueGroupTeamId: "lgt-live-vr",
+        leagueGroupId: "lg-live-hrls-vr",
+        name: "TuS Jahn Hollenstedt",
+        clubName: "TuS Jahn Hollenstedt",
+        externalClubId: null,
+        groupName: "Vorrunde MJD Gruppe 7",
+        federationCode: "HVNB",
+        regionCode: "HRLS",
+        regionName: "HR Lüneburg-Stade",
+        seasonName: "2026/27",
+        ageGroup: "YOUTH_D",
+        gender: "MALE",
+        externalGroupId: "468800",
+        externalUrl:
+          "https://hvnb-handball.liga.nu/cgi-bin/WebObjects/nuLigaHBDE.woa/wa/groupPage?championship=HRLS%2026%2F27&group=468800",
+        isActive: true,
+      },
+    ]);
+
+    const res = await h.service.reconcileTeam("team-md1");
+    // Nur Vorrunde ist neu (1 neue Staffel -> autoLinkedCount=1, kein PENDING_REVIEW-Konflikt!)
+    expect(res.pendingReviewCount).toBe(0);
+    expect(res.autoLinkedCount).toBe(1);
+    expect(
+      h.getLinks().some((l) => l.leagueGroupId === "lg-live-hrls-vr")
+    ).toBe(true);
   });
 });

@@ -35,6 +35,9 @@ export interface TeamCompetitionLinkRecord {
     seasonName: string;
     leagueId: string | null;
     standingsStatus: LeagueStandingsStatus;
+    externalGroupId?: string | null;
+    externalUrl?: string | null;
+    isActive?: boolean;
   };
   groupTeam: {
     id: string;
@@ -74,6 +77,9 @@ export interface CandidateDirectoryGroupTeamRecord {
   seasonName: string;
   ageGroup: LeagueAgeGroup;
   gender: TeamGender;
+  externalGroupId?: string | null;
+  externalUrl?: string | null;
+  isActive?: boolean;
 }
 
 export interface TeamGroupMatchStats {

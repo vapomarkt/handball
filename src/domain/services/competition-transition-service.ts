@@ -21,6 +21,7 @@ import {
   UpdateTeamCompetitionActionSchema,
 } from "../schemas/competition";
 import {
+  areSameExternalCompetitionGroup,
   extractTeamOrdinalFromLocalTeamName,
   scoreTeamIdentityMatch,
   type TeamDirectoryIdentityProfile,
@@ -291,11 +292,88 @@ export class CompetitionTransitionService {
       gender: team.gender,
     });
 
-    const unlinkedCandidates = candidates.filter(
-      (c) =>
-        !knownGroupTeamIds.has(c.leagueGroupTeamId) &&
-        !knownGroupIds.has(c.leagueGroupId)
-    );
+    const identityProfile: TeamDirectoryIdentityProfile = {
+      federationCode: team.directoryFederationCode,
+      regionCode: team.directoryRegionCode,
+      externalClubId: team.directoryExternalClubId,
+      clubName: team.directoryClubName || team.clubName,
+      teamOrdinal:
+        team.directoryTeamOrdinal ||
+        extractTeamOrdinalFromLocalTeamName(team.teamName),
+      isOutOfCompetition: team.directoryOutOfCompetition,
+    };
+
+    const unlinkedCandidates: typeof candidates = [];
+    for (const candidate of candidates) {
+      if (
+        knownGroupTeamIds.has(candidate.leagueGroupTeamId) ||
+        knownGroupIds.has(candidate.leagueGroupId)
+      ) {
+        continue;
+      }
+
+      const matchingExisting = existingLinks.find((l) =>
+        areSameExternalCompetitionGroup(
+          {
+            id: l.leagueGroupId,
+            federationCode: l.group.federationCode,
+            seasonName: l.group.seasonName,
+            name: l.group.name,
+            externalGroupId: l.group.externalGroupId,
+            externalUrl: l.group.externalUrl,
+            isActive: l.group.isActive,
+          },
+          {
+            id: candidate.leagueGroupId,
+            federationCode: candidate.federationCode,
+            seasonName: candidate.seasonName,
+            name: candidate.groupName,
+            externalGroupId: candidate.externalGroupId,
+            externalUrl: candidate.externalUrl,
+            isActive: candidate.isActive,
+          }
+        )
+      );
+
+      if (matchingExisting) {
+        // Veralteten/deaktivierten Seed-Link nahtlos auf die aktive Live-Staffel heben (ohne Duplikat!)
+        if (
+          matchingExisting.status !== "DISMISSED" &&
+          matchingExisting.group.isActive === false &&
+          candidate.isActive !== false &&
+          this.directoryLinker
+        ) {
+          const upgradeMatch = scoreTeamIdentityMatch(identityProfile, {
+            name: candidate.name,
+            clubName: candidate.clubName,
+            externalClubId: candidate.externalClubId,
+            federationCode: candidate.federationCode,
+            regionCode: candidate.regionCode,
+          });
+          if (upgradeMatch.verdict === "AUTO_CONFIDENT") {
+            try {
+              await this.directoryLinker.linkTeamInternal(
+                team.clubId,
+                team.teamId,
+                {
+                  leagueGroupTeamId: candidate.leagueGroupTeamId,
+                  autoImportSchedule: true,
+                  seedGroupOpponents: false,
+                  origin: matchingExisting.origin,
+                  matchConfidence: upgradeMatch.score,
+                  skipReevaluate: true,
+                }
+              );
+            } catch {
+              // Best-effort im Hintergrund-Job
+            }
+          }
+        }
+        continue;
+      }
+
+      unlinkedCandidates.push(candidate);
+    }
 
     if (unlinkedCandidates.length === 0) {
       const reeval = await this.reevaluateTeamPrimaryCompetition(teamId, {
@@ -314,17 +392,6 @@ export class CompetitionTransitionService {
         unlinkedCandidates.map((c) => c.leagueGroupTeamId)
       )
     );
-
-    const identityProfile: TeamDirectoryIdentityProfile = {
-      federationCode: team.directoryFederationCode,
-      regionCode: team.directoryRegionCode,
-      externalClubId: team.directoryExternalClubId,
-      clubName: team.directoryClubName || team.clubName,
-      teamOrdinal:
-        team.directoryTeamOrdinal ||
-        extractTeamOrdinalFromLocalTeamName(team.teamName),
-      isOutOfCompetition: team.directoryOutOfCompetition,
-    };
 
     const confidentLeague: Array<{
       candidate: (typeof unlinkedCandidates)[number];

@@ -1189,6 +1189,7 @@ async function main() {
       update: {
         title,
         venueId: m.venueId,
+        leagueGroupId: hvnbMjdGroupTeam?.leagueGroup.id ?? undefined,
         startAt,
         endAt,
         meetingAt,
@@ -1200,6 +1201,7 @@ async function main() {
         clubId: club.id,
         teamId: mjdTeam.id,
         venueId: m.venueId,
+        leagueGroupId: hvnbMjdGroupTeam?.leagueGroup.id ?? null,
         type: EventType.MATCH,
         title,
         description: `Regionsoberliga männliche Jugend D Nord · nuLiga Begegnungs-Nr. ${m.matchNo}`,
